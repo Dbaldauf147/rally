@@ -20,7 +20,7 @@ import { WeddingInviteDecision } from './WeddingInviteDecision';
 import { FriendsPage } from './FriendsPage';
 import { WeddingPartyCell } from './WeddingPartyCell';
 import { makeGuestComparator, sameSortValue, statusOrder } from '../lib/weddingSort';
-import { expectedAttendance, normalizeDeclineRate } from '../lib/weddingAttendance';
+import { expectedAttendance, normalizeDeclineRate, ownGroupRate, defaultGroupRate, NO_GROUP } from '../lib/weddingAttendance';
 import { partyKey, partnerMap, partyUnits, moveUnit, orderFromUnits, partyPositions, guestName, keepCouplesTogether, rowOutlines, groupPartiesTogether, partnersFollowGroup } from '../lib/weddingParty';
 import { guestFromFriend } from '../lib/weddingFriendMatch';
 import { addFriend } from '../lib/friends';
@@ -436,6 +436,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   // null until set), saved as weddingDeclineRate. See lib/weddingAttendance.
   const [declineRate, setDeclineRate] = useState(null);
   const [declineDraft, setDeclineDraft] = useState(null); // text while typing
+  // Each group's own "% won't come", by group name (NO_GROUP for guests with
+  // none); a group without one uses the overall rate above.
+  const [groupRates, setGroupRates] = useState({});
+  const [groupRateDrafts, setGroupRateDrafts] = useState({}); // text while typing, by group
   const [sortDir, setSortDir] = useState('asc');
   const [selected, setSelected] = useState(() => new Set());
   const [bulkField, setBulkField] = useState('group');
@@ -526,6 +530,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         setGroupView(data.weddingGroupView !== false);
         setHiddenOutlines(data.weddingOutlinesHidden && typeof data.weddingOutlinesHidden === 'object' ? data.weddingOutlinesHidden : {});
         setDeclineRate(normalizeDeclineRate(data.weddingDeclineRate));
+        setGroupRates(data.weddingGroupDeclineRates && typeof data.weddingGroupDeclineRates === 'object' ? data.weddingGroupDeclineRates : {});
         // Defaults chosen so switching it on is a one-click decision: their own
         // address, Sunday morning, whatever timezone the browser is in.
         const wd = data.weddingDigest && typeof data.weddingDigest === 'object' ? data.weddingDigest : {};
@@ -964,6 +969,19 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     }
   };
 
+  // A blank box hands the group back to the overall rate (saved as null, since
+  // a merge can't take a key out of the map).
+  const saveGroupRate = (name, text) => {
+    const key = name || NO_GROUP;
+    setGroupRateDrafts((d) => { const next = { ...d }; delete next[key]; return next; });
+    const next = normalizeDeclineRate(text);
+    if (next === ownGroupRate(name, groupRates)) return;
+    setGroupRates((r) => ({ ...r, [key]: next }));
+    if (!user) return;
+    setDoc(doc(db, 'users', user.uid), { weddingGroupDeclineRates: { [key]: next } }, { merge: true })
+      .catch((err) => console.error('Failed to save group decline rate:', err));
+  };
+
   const saveDeclineRate = (text) => {
     setDeclineDraft(null);
     const next = normalizeDeclineRate(text);
@@ -1059,7 +1077,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   // Guest count summaries broken down by Category (A/B/C tiers) and by Group.
   // Tiers sort A→B→C first, everything else alphabetical, unassigned last.
   const shownContacts = useMemo(() => contacts.filter((c) => !isHidden(c)), [contacts]);
-  const attendance = useMemo(() => expectedAttendance(shownContacts, declineRate), [shownContacts, declineRate]);
+  // Expected goes by the Group column; the Group 2 row shows the same rates
+  // applied to its own grouping.
+  const attendance = useMemo(() => expectedAttendance(shownContacts, declineRate, { groupRates }), [shownContacts, declineRate, groupRates]);
+  const attendance2 = useMemo(() => expectedAttendance(shownContacts, declineRate, { groupRates, field: 'group2' }), [shownContacts, declineRate, groupRates]);
 
   const summaries = useMemo(() => {
     const build = (field) => {
@@ -1570,6 +1591,15 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       if (!renames.has(g) && !(g in nextDescs)) nextDescs[g] = d;
     }
     delete nextDescs[''];
+    // A group's % goes with it; the old name's entry is nulled (a merge can't
+    // drop a key), and so is a deleted group's.
+    const rateChanges = {};
+    for (const [from, to] of renames) {
+      const r = ownGroupRate(from, groupRates);
+      if (to === from || !Object.prototype.hasOwnProperty.call(groupRates, from)) continue;
+      rateChanges[from] = null;
+      if (to && r !== null && ownGroupRate(to, { ...groupRates, ...rateChanges }) === null) rateChanges[to] = r;
+    }
     const nextSaved = Array.from(new Set(savedGroups.map((g) => (renames.has(g) ? renames.get(g) : g)).filter(Boolean)))
       .sort((a, b) => a.localeCompare(b));
     const changed = groupEditor.some((r) => r.deleted || (r.name.trim() || r.from) !== r.from);
@@ -1599,6 +1629,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     setGroupEditor(null);
     setSavedGroups(nextSaved);
     setGroupDescriptions(nextDescs);
+    if (Object.keys(rateChanges).length) setGroupRates((r) => ({ ...r, ...rateChanges }));
     if (!user) return;
     await saveGuestLists(
       user.uid,
@@ -1606,7 +1637,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         ...(changed ? { [listKey]: { base: contacts, next: nextContacts } } : {}),
         ...(changed && otherContacts ? { [otherKey]: { base: otherContacts, next: renameGroup(otherContacts) } } : {}),
       },
-      { extra: { weddingGroups: nextSaved, weddingGroupDescriptions: nextDescs } },
+      { extra: { weddingGroups: nextSaved, weddingGroupDescriptions: nextDescs, ...(Object.keys(rateChanges).length ? { weddingGroupDeclineRates: rateChanges } : {}) } },
     );
   };
 
@@ -2347,24 +2378,60 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         ].map(({ field, label }) => (
           <div className={styles.summaryRow} key={field} data-testid={`tier-row-${field}`}>
             <span className={styles.summaryLabel}>{label}</span>
-            {summaries[field].map(([val, n]) => (
-              <button
-                key={val}
-                type="button"
-                className={`${styles.summaryChip} ${filterValues(columnFilters[field]).includes(summaryFilterValue(val)) ? styles.summaryChipActive : ''}`}
-                onClick={() => toggleSummaryFilter(field, val)}
-                aria-pressed={filterValues(columnFilters[field]).includes(summaryFilterValue(val))}
-                title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this — pick more than one to see them together`}
-              >
-                <span className={styles.summaryChipKey}>{val === '—' ? 'Not grouped' : val}</span>
-                <span className={styles.summaryChipCount}>{n}</span>
-                {showDestSplit && (
-                  <span className={styles.summaryChipDest} data-testid="dest-split">
-                    {destSplitText(destSplit.by[field].get(val))}
-                  </span>
-                )}
-              </button>
-            ))}
+            {summaries[field].map(([val, n]) => {
+              const name = val === '—' ? '' : val;
+              const key = name || NO_GROUP;
+              const label = name || 'Not grouped';
+              const on = filterValues(columnFilters[field]).includes(summaryFilterValue(val));
+              const exp = (field === 'group' ? attendance : attendance2).byGroup.get(name)?.expected ?? n;
+              const own = ownGroupRate(name, groupRates);
+              const fallback = defaultGroupRate(name, declineRate);
+              return (
+                <span className={styles.summaryChipGroup} key={val}>
+                  <button
+                    type="button"
+                    className={`${styles.summaryChip} ${on ? styles.summaryChipActive : ''}`}
+                    onClick={() => toggleSummaryFilter(field, val)}
+                    aria-pressed={on}
+                    title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this — pick more than one to see them together`}
+                  >
+                    <span className={styles.summaryChipKey}>{label}</span>
+                    <span className={styles.summaryChipCount}>{n}</span>
+                    {exp !== n && (
+                      <span className={styles.summaryChipExpected} data-testid="chip-expected" title="Expected to attend">≈ {exp}</span>
+                    )}
+                    {showDestSplit && (
+                      <span className={styles.summaryChipDest} data-testid="dest-split">
+                        {destSplitText(destSplit.by[field].get(val))}
+                      </span>
+                    )}
+                  </button>
+                  {field === 'group' && (
+                    <label className={styles.groupRate} title={`Share of ${label} who won't accept or attend. Leave blank to use ${fallback === null ? 'the overall %' : `${fallback}%`}.`}>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className={styles.groupRateInput}
+                        value={groupRateDrafts[key] ?? (own === null ? '' : String(own))}
+                        placeholder={fallback === null ? '–' : String(fallback)}
+                        onChange={(e) => setGroupRateDrafts((d) => ({ ...d, [key]: e.target.value }))}
+                        onBlur={(e) => saveGroupRate(name, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                          else if (e.key === 'Escape') {
+                            const el = e.currentTarget;
+                            el.value = own === null ? '' : String(own);
+                            el.blur();
+                          }
+                        }}
+                        aria-label={`Percent of ${label} who won't accept or attend`}
+                      />
+                      <span>%</span>
+                    </label>
+                  )}
+                </span>
+              );
+            })}
             <span className={styles.summaryTotal}>
               {shownContacts.length} total
               {showDestSplit && ` · ${destSplitText(destSplit.total)}`}
@@ -2382,7 +2449,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         ))}
         <div className={styles.summaryRow} data-testid="attendance-row">
           <span className={styles.summaryLabel}>Expected</span>
-          <label className={styles.declineRate} title="Applied to guests who haven't answered yet. Confirmed guests count in full; Not coming guests don't count, and neither do unconfirmed guests in group E.">
+          <label className={styles.declineRate} title="For any group without a % of its own beside its chip. Applied to guests who haven't answered yet: Confirmed guests count in full, Not coming guests don't count.">
             <input
               type="text"
               inputMode="decimal"
@@ -2397,18 +2464,13 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               }}
               aria-label="Percent of guests who won't accept or attend"
             />
-            <span>% won&apos;t accept or attend</span>
+            <span>% won&apos;t accept or attend, unless a group has its own</span>
           </label>
           <span className={styles.summaryTotal} data-testid="attendance-expected">
-            {attendance.rate === null
+            {!attendance.guessed
               ? `${attendance.expected} expected — set a % to estimate declines`
               : `≈ ${attendance.expected} of ${attendance.total} attending · ${attendance.notAttending} not`}
           </span>
-          {attendance.wontCome > 0 && (
-            <span className={styles.declineRateNote} data-testid="attendance-group-e">
-              {attendance.wontCome} in group E counted as not coming
-            </span>
-          )}
           {(attendance.confirmed > 0 || attendance.declined > 0) && (
             <span className={styles.declineRateNote}>
               {attendance.confirmed} confirmed, {attendance.declined} not coming, {attendance.open} yet to answer
