@@ -193,8 +193,10 @@ export function rowToFields(row, mappings) {
       const st = normalizeStatus(val);
       if (st) out.status = st;
     } else if (field === 'destination') {
-      // The column holds Yes or No; anything else typed in a sheet is skipped.
-      const d = /^(y|yes|true|x|✓)$/i.test(val) ? 'Yes' : /^(n|no|false)$/i.test(val) ? 'No' : '';
+      // The column holds Yes, Maybe or No; anything else typed in a sheet is skipped.
+      const d = /^(y|yes|true|x|✓)$/i.test(val) ? 'Yes'
+        : /^(n|no|false)$/i.test(val) ? 'No'
+        : /^(m|maybe|\?)$/i.test(val) ? 'Maybe' : '';
       if (d) out.destination = d;
     } else {
       out[field] = val;
