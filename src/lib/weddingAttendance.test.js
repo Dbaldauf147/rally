@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expectedAttendance, normalizeDeclineRate } from './weddingAttendance';
+import { expectedAttendance, isWontComeGroup, normalizeDeclineRate } from './weddingAttendance';
 
 const g = (status) => ({ status });
 
@@ -19,8 +19,26 @@ describe('expected attendance', () => {
     const guests = [...Array(10)].map(() => g('Pending')).concat([g(''), g('Confirmed'), g('Confirmed'), g('Not coming')]);
     // 11 open, 2 confirmed, 1 declined. 20% of 11 = 2.2 → 9 of the open come.
     expect(expectedAttendance(guests, 20)).toEqual({
-      total: 14, confirmed: 2, declined: 1, open: 11, rate: 20, notAttending: 3, expected: 11,
+      total: 14, confirmed: 2, declined: 1, open: 11, wontCome: 0, rate: 20, notAttending: 3, expected: 11,
     });
+  });
+
+  it('counts group E as not coming, unless they have confirmed', () => {
+    const e = (status, extra = {}) => ({ status, group: "E - Inviting but won't come", ...extra });
+    const guests = [...Array(10)].map(() => g('Pending')).concat([
+      e('Pending'), e(''), { status: 'Invited', group: 'A - Must invite', group2: 'E' },
+      e('Confirmed'), e('Not coming'),
+    ]);
+    // 10 open at 20% → 8 come; 3 in E don't; the confirmed E does; 1 said no.
+    expect(expectedAttendance(guests, 20)).toEqual({
+      total: 15, confirmed: 1, declined: 1, open: 10, wontCome: 3, rate: 20, notAttending: 6, expected: 9,
+    });
+    expect(expectedAttendance(guests, null)).toMatchObject({ expected: 11, notAttending: 4 });
+  });
+
+  it('knows group E by its letter, not by other names starting with E', () => {
+    for (const n of ['E', 'e', ' E - Inviting but won’t come', 'E: no', 'E – maybe not']) expect(isWontComeGroup(n)).toBe(true);
+    for (const n of ['', undefined, 'Extended family', 'Europe', 'A - Must invite', 'EE']) expect(isWontComeGroup(n)).toBe(false);
   });
 
   it('with no rate, everyone not declined is expected', () => {

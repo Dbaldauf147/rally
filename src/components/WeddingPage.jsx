@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { arrayUnion, collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE } from '../native';
@@ -293,12 +293,14 @@ const TIER_DESCRIPTIONS = {
   A: 'Must-invite no matter the venue size',
   B: 'Really want them there if space and budget allow',
   C: 'Would be nice — invite if others decline (your "B-list" for second-round invites)',
-  E: 'Inviting but won’t come',
 };
 // Groups added to an account's list once, the first time the page loads after
 // they ship. weddingGroupSeeds remembers which have been, so one that is then
 // renamed or deleted in Edit groups stays that way.
-const SEEDED_GROUPS = ['E'];
+const SEEDED_GROUPS = ["E - Inviting but won't come"];
+// Seeded under a name since replaced (E first went in as a bare "E"); taken
+// back out as its replacement goes in.
+const RETIRED_SEEDS = ['E'];
 
 // "Added 120 guests to Friends and linked 30 who were already there."
 function friendSyncSummary(created, linked) {
@@ -498,7 +500,9 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         const toSeed = SEEDED_GROUPS.filter((g) => !seeded.includes(g));
         if (toSeed.length && snap.exists() && !snap.metadata?.fromCache && !groupSeedAsked.current) {
           groupSeedAsked.current = true;
-          setDoc(ref, { weddingGroups: arrayUnion(...toSeed), weddingGroupSeeds: arrayUnion(...toSeed) }, { merge: true })
+          const retired = RETIRED_SEEDS.filter((g) => seeded.includes(g));
+          (retired.length ? setDoc(ref, { weddingGroups: arrayRemove(...retired) }, { merge: true }) : Promise.resolve())
+            .then(() => setDoc(ref, { weddingGroups: arrayUnion(...toSeed), weddingGroupSeeds: arrayUnion(...toSeed) }, { merge: true }))
             .catch((err) => { groupSeedAsked.current = false; console.warn('Group not added:', err.message); });
         }
         setSavedSides(Array.isArray(data.weddingSides) ? data.weddingSides : []);
@@ -2332,7 +2336,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         ))}
         <div className={styles.summaryRow} data-testid="attendance-row">
           <span className={styles.summaryLabel}>Expected</span>
-          <label className={styles.declineRate} title="Applied to guests who haven't answered yet. Confirmed guests count in full; Not coming guests don't count.">
+          <label className={styles.declineRate} title="Applied to guests who haven't answered yet. Confirmed guests count in full; Not coming guests don't count, and neither do unconfirmed guests in group E.">
             <input
               type="text"
               inputMode="decimal"
@@ -2354,6 +2358,11 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               ? `${attendance.expected} expected — set a % to estimate declines`
               : `≈ ${attendance.expected} of ${attendance.total} attending · ${attendance.notAttending} not`}
           </span>
+          {attendance.wontCome > 0 && (
+            <span className={styles.declineRateNote} data-testid="attendance-group-e">
+              {attendance.wontCome} in group E counted as not coming
+            </span>
+          )}
           {(attendance.confirmed > 0 || attendance.declined > 0) && (
             <span className={styles.declineRateNote}>
               {attendance.confirmed} confirmed, {attendance.declined} not coming, {attendance.open} yet to answer
