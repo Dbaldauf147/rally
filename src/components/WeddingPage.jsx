@@ -299,8 +299,10 @@ const TIER_DESCRIPTIONS = {
 // renamed or deleted in Edit groups stays that way.
 const SEEDED_GROUPS = ["E - Inviting but won't come"];
 // Seeded under a name since replaced (E first went in as a bare "E"); taken
-// back out as its replacement goes in.
+// back out as its replacement goes in, and guests put in it meanwhile are
+// moved to the replacement.
 const RETIRED_SEEDS = ['E'];
+const RETIRED_SEED_NOW = { E: SEEDED_GROUPS[0] };
 
 // "Added 120 guests to Friends and linked 30 who were already there."
 function friendSyncSummary(created, linked) {
@@ -363,6 +365,8 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   const [exporting, setExporting] = useState(false);
   const [savedGroups, setSavedGroups] = useState([]);
   const groupSeedAsked = useRef(false);
+  const [groupSeeds, setGroupSeeds] = useState([]);
+  const retiredRename = useRef('');
   const [savedSides, setSavedSides] = useState([]);
   const [groupDescriptions, setGroupDescriptions] = useState({});
   // The "Edit groups" pop-up: one row per group, { from, name, desc }.
@@ -497,6 +501,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         // Only off a server read of a document that exists: the cache can't
         // say what has already been seeded.
         const seeded = Array.isArray(data.weddingGroupSeeds) ? data.weddingGroupSeeds : [];
+        setGroupSeeds(seeded);
         const toSeed = SEEDED_GROUPS.filter((g) => !seeded.includes(g));
         if (toSeed.length && snap.exists() && !snap.metadata?.fromCache && !groupSeedAsked.current) {
           groupSeedAsked.current = true;
@@ -1284,6 +1289,38 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     '--wd-group': isHexColor(outlineColors.group) ? outlineColors.group : DEFAULT_OUTLINE_COLORS.group,
     '--wd-couple': isHexColor(outlineColors.couple) ? outlineColors.couple : DEFAULT_OUTLINE_COLORS.couple,
   };
+
+  /* A guest put in a seeded group before it was renamed (the bare "E") is
+     moved to the group's name now — the same rename Edit groups does, on both
+     lists. Only for a name this page seeded itself, once the lists have
+     loaded; a save that fails is left alone until the next visit. */
+  useEffect(() => {
+    if (!user || loading || loadError || !loadedRef.current) return;
+    const retired = RETIRED_SEEDS.filter((g) => groupSeeds.includes(g));
+    if (!retired.length) return;
+    const has = (list) => (list || []).some((c) => retired.includes(c.group) || retired.includes(c.group2));
+    const stale = savedGroups.some((g) => retired.includes(g));
+    if (!has(contacts) && !has(otherContacts) && !stale) return;
+    if (retiredRename.current) return;
+    retiredRename.current = 'saving';
+    const now = (v) => (retired.includes(v) ? RETIRED_SEED_NOW[v] : v);
+    const move = (list) => list.map((c) => {
+      const group = now(c.group);
+      const group2 = now(c.group2);
+      return group === c.group && group2 === c.group2 ? c : { ...c, group, ...(c.group2 !== undefined ? { group2 } : {}) };
+    });
+    const nextSaved = Array.from(new Set(savedGroups.map(now).concat(retired.map(now)))).sort((a, b) => a.localeCompare(b));
+    saveGuestLists(
+      user.uid,
+      {
+        ...(has(contacts) ? { [listKey]: { base: contacts, next: move(contacts) } } : {}),
+        ...(has(otherContacts) ? { [otherKey]: { base: otherContacts, next: move(otherContacts) } } : {}),
+      },
+      { extra: { weddingGroups: nextSaved } },
+    )
+      .then(() => { retiredRename.current = ''; })
+      .catch((err) => { retiredRename.current = 'failed'; console.warn('Group not renamed:', err.message); });
+  }, [user, loading, loadError, groupSeeds, contacts, otherContacts, savedGroups, listKey, otherKey]);
 
   if (user?.email !== 'baldaufdan@gmail.com') return <Navigate to="/" replace />;
 
