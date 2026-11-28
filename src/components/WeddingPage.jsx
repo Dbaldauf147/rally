@@ -276,6 +276,9 @@ const NEW_SUBCATEGORY_SENTINEL = '__new_subcategory__';
    to All too. */
 const DEFAULT_FILTERS = {};
 const UNSORTED = '__none__';
+// A Group / Group 2 filter is one group, or a list when several chips are on.
+const filterValues = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const SEVERAL = '__several__';
 const SEED_FLAG_KEY = 'rally.weddingContacts.seeded';
 // Where each version of the guest list lives on the user doc.
 const MAIN_LIST_KEY = 'weddingContacts';
@@ -1145,14 +1148,19 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   }
 
   // Click a summary chip to filter the table by that value; click it again to
-  // clear. The '—' bucket maps to the "no value" filter sentinel.
+  // take it back off. Several chips in a row can be on at once — the table
+  // then shows guests in any of them. The '—' bucket maps to the "no value"
+  // filter sentinel. One group is kept as a string (what the column header's
+  // dropdown holds); two or more as a list.
   const summaryFilterValue = (val) => (val === '—' ? '__none__' : val);
   function toggleSummaryFilter(field, val) {
     const fv = summaryFilterValue(val);
     setColumnFilters((prev) => {
       const next = { ...prev };
-      if (next[field] === fv) delete next[field];
-      else next[field] = fv;
+      const on = filterValues(prev[field]);
+      const picked = on.includes(fv) ? on.filter((v) => v !== fv) : [...on, fv];
+      if (!picked.length) delete next[field];
+      else next[field] = picked.length === 1 ? picked[0] : picked;
       return next;
     });
   }
@@ -1226,11 +1234,8 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       switch (key) {
         case 'name': return containsCi(`${c.firstName || ''} ${c.lastName || ''}`, val);
         case 'group':
-          if (val === '__none__') return !c.group;
-          return c.group === val;
         case 'group2':
-          if (val === '__none__') return !c.group2;
-          return c.group2 === val;
+          return filterValues(val).some((v) => (v === '__none__' ? !c[key] : c[key] === v));
         case 'category':
           if (val === '__none__') return !c.category;
           return c.category === val;
@@ -1578,14 +1583,15 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     const nextContacts = changed ? renameGroup(contacts) : contacts;
     // A filter on a renamed group follows it rather than emptying the table;
     // a filter on a deleted one is dropped.
-    if (['group', 'group2'].some((k) => columnFilters[k] && renames.has(columnFilters[k]))) {
+    if (['group', 'group2'].some((k) => filterValues(columnFilters[k]).some((v) => renames.has(v)))) {
       setColumnFilters((prev) => {
         const next = { ...prev };
         for (const k of ['group', 'group2']) {
-          if (!prev[k] || !renames.has(prev[k])) continue;
-          const to = renames.get(prev[k]);
-          if (to) next[k] = to;
-          else delete next[k];
+          const on = filterValues(prev[k]);
+          if (!on.some((v) => renames.has(v))) continue;
+          const to = Array.from(new Set(on.map((v) => (renames.has(v) ? renames.get(v) : v)).filter(Boolean)));
+          if (!to.length) delete next[k];
+          else next[k] = to.length === 1 ? to[0] : to;
         }
         return next;
       });
@@ -1858,8 +1864,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       case 'group':
       case 'group2':
         return (
-          <select className={styles.filterSelect} value={v} onChange={onSel}>
+          <select className={styles.filterSelect} value={Array.isArray(v) ? SEVERAL : v} onChange={onSel}>
             <option value="">All</option>
+            {/* Several chips picked above: named here, and replaced by whatever is chosen. */}
+            {Array.isArray(v) && <option value={SEVERAL} disabled>{v.length} groups</option>}
             <option value="__none__">— None —</option>
             {groups.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
@@ -2343,9 +2351,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               <button
                 key={val}
                 type="button"
-                className={`${styles.summaryChip} ${columnFilters[field] === summaryFilterValue(val) ? styles.summaryChipActive : ''}`}
+                className={`${styles.summaryChip} ${filterValues(columnFilters[field]).includes(summaryFilterValue(val)) ? styles.summaryChipActive : ''}`}
                 onClick={() => toggleSummaryFilter(field, val)}
-                title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this`}
+                aria-pressed={filterValues(columnFilters[field]).includes(summaryFilterValue(val))}
+                title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this — pick more than one to see them together`}
               >
                 <span className={styles.summaryChipKey}>{val === '—' ? 'Not grouped' : val}</span>
                 <span className={styles.summaryChipCount}>{n}</span>
