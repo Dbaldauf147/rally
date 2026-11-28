@@ -40,6 +40,29 @@ lists every charge with per-person balances, and each event has an Expenses
 tab scoped to its own — plus the unassigned ones, so a charge tagged on a phone
 can be pulled onto the trip you're already looking at.
 
+## Boat events from Kismet
+
+Kismet, the boat's own app, can mark an event *add to Rally every year*. Each
+year it posts that year's occurrence to `POST /api/kismet-events`, and it
+becomes an ordinary Rally event owned by `RALLY_OWNER_EMAIL`. Each year is a
+**separate event**, so 2027's launch has its own RSVPs, boat-day roster and
+expenses rather than sharing 2026's.
+
+    RALLY_KISMET_SECRET   must match Kismet's copy (its own secret, not RALLY_INGEST_SECRET)
+    RALLY_TIMEZONE        the boat's time zone (default America/New_York)
+
+Kismet sends calendar dates and an optional clock time, never instants, and the
+conversion happens here in the boat's time zone (`lib/kismetEvent.js`, tested):
+an all-day event lands at local midnight with `allDay: true`, the same way the
+event form stores one.
+
+It is idempotent on `externalId`, which is one per board, event and year. Kismet
+resends daily to make sure each year exists, and a resend changes nothing unless
+the Kismet event was actually edited since. So a rename or a cancellation made
+here survives until somebody changes the event in Kismet. Members, RSVPs, rosters
+and expenses are never touched after creation. Deleting the event in Kismet, or
+switching the sync off, never deletes anything here.
+
 ### Getting paid
 
 Two ways out, both one-directional, because neither service will tell us when
