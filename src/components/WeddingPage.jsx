@@ -188,7 +188,7 @@ const ALL_COLUMNS = [
   // categories doesn't interleave them.
   { key: 'subcategory', label: 'Subcategory', defaultWidth: 150, sortBy: (c) => (c.subcategory ? [c.category, c.subcategory] : '') },
   { key: 'guestOf', label: 'Guest Of', defaultWidth: 140, sortBy: (c) => (c.guestOf || '').toLowerCase() },
-  // Would they be invited if it's a destination wedding: Yes, No or not decided.
+  // Would they be invited if it's a destination wedding: Yes, Maybe, No or not decided.
   { key: 'destination', label: 'Destination', defaultWidth: 120, sortBy: (c) => (c.destination || '').toLowerCase() },
   // Side of the family — free-form ("Mom's side", "Baldauf side"), its own list.
   { key: 'side', label: 'Side', defaultWidth: 150, sortBy: (c) => (c.side || '').toLowerCase() },
@@ -281,7 +281,9 @@ const SEED_FLAG_KEY = 'rally.weddingContacts.seeded';
 const MAIN_LIST_KEY = 'weddingContacts';
 const SECOND_LIST_KEY = 'weddingContactsV2';
 const GUEST_OF_OPTIONS = ['Dan', 'Joanne'];
-const DESTINATION_OPTIONS = ['Yes', 'No'];
+const DESTINATION_OPTIONS = ['Yes', 'Maybe', 'No'];
+// "3 yes · 1 maybe · 2 no" — maybe only appears once someone is one.
+const destSplitText = (n) => `${n?.yes || 0} yes${n?.maybe ? ` · ${n.maybe} maybe` : ''} · ${n?.no || 0} no`;
 const DEST_SPLIT_KEY = 'rally.wedding.destSplit';
 
 // What the A/B/C tiers mean until you say otherwise. A group's description
@@ -402,7 +404,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
      column, no regrouping, no boxes. Saved on the user doc (weddingGroupView)
      so it's the same on the phone; on until switched off. */
   const [groupView, setGroupView] = useState(true);
-  // The By group rows can split each count into Destination yes / no. A
+  // The By group rows can split each count into Destination yes / maybe / no. A
   // per-device preference; the page works the same if it can't be kept.
   const [showDestSplit, setShowDestSplit] = useState(() => {
     try { return localStorage.getItem(DEST_SPLIT_KEY) === '1'; } catch { return false; }
@@ -1051,18 +1053,18 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     return { category: build('category'), group: build('group'), group2: build('group2') };
   }, [shownContacts]);
 
-  // Destination yes / no inside each group value, and overall — what the By
+  // Destination yes / maybe / no inside each group value, and overall — what the By
   // group rows show when the Destination toggle is on.
   const destSplit = useMemo(() => {
-    const total = { yes: 0, no: 0 };
+    const total = { yes: 0, maybe: 0, no: 0 };
     const by = { group: new Map(), group2: new Map() };
     for (const c of shownContacts) {
-      const d = c.destination === 'Yes' ? 'yes' : c.destination === 'No' ? 'no' : '';
+      const d = { Yes: 'yes', Maybe: 'maybe', No: 'no' }[c.destination] || '';
       if (!d) continue;
       total[d] += 1;
       for (const field of ['group', 'group2']) {
         const k = (c[field] || '').trim() || '—';
-        if (!by[field].has(k)) by[field].set(k, { yes: 0, no: 0 });
+        if (!by[field].has(k)) by[field].set(k, { yes: 0, maybe: 0, no: 0 });
         by[field].get(k)[d] += 1;
       }
     }
@@ -2293,14 +2295,14 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                 <span className={styles.summaryChipCount}>{n}</span>
                 {showDestSplit && (
                   <span className={styles.summaryChipDest} data-testid="dest-split">
-                    {destSplit.by[field].get(val)?.yes || 0} yes · {destSplit.by[field].get(val)?.no || 0} no
+                    {destSplitText(destSplit.by[field].get(val))}
                   </span>
                 )}
               </button>
             ))}
             <span className={styles.summaryTotal}>
               {shownContacts.length} total
-              {showDestSplit && ` · ${destSplit.total.yes} yes · ${destSplit.total.no} no`}
+              {showDestSplit && ` · ${destSplitText(destSplit.total)}`}
             </span>
             {field === 'group' && (
               <button
@@ -2308,7 +2310,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                 className={`${styles.summaryToggle} ${showDestSplit ? styles.summaryToggleOn : ''}`}
                 onClick={toggleDestSplit}
                 aria-pressed={showDestSplit}
-                title="Show how many in each group are Yes and No for Destination"
+                title="Show how many in each group are Yes, Maybe and No for Destination"
               >Destination: {showDestSplit ? 'On' : 'Off'}</button>
             )}
           </div>

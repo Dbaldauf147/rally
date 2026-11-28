@@ -18,7 +18,7 @@
 .declineRateInput { width: 3.6rem; padding: 0.2rem 0.4rem; font-size: 0.82rem; border: 1px solid var(--color-border, #e2e8f0); border-radius: 6px; text-align: right; font-family: inherit; background: var(--color-surface, #fff); color: var(--color-text, inherit); }
 .declineRateNote { font-size: 0.75rem; color: var(--color-text-muted); }
 .summaryTotal { font-size: 0.8rem; color: var(--color-text-muted); font-weight: 600; margin-left: 0.15rem; }
-/* The Destination toggle at the end of the By group row, and the yes / no it adds to each chip. */
+/* The Destination toggle at the end of the By group row, and the yes / maybe / no it adds to each chip. */
 .summaryToggle { margin-left: 0.4rem; padding: 0.2rem 0.6rem; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--color-text-secondary); cursor: pointer; }
 .summaryToggle:hover { border-color: var(--color-accent); }
 .summaryToggleOn { border-color: var(--color-accent); background: var(--color-accent-light); color: var(--color-accent); }
