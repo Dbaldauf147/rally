@@ -31,6 +31,6 @@ describe('kismetSource', () => {
 
   it('says where to edit it', () => {
     expect(kismetNote(ev)).toContain('board “kismet-crew”');
-    expect(kismetNote(ev)).toContain('change them there');
+    expect(kismetNote(ev)).toContain('change them here or there');
   });
 });

@@ -56,6 +56,16 @@ conversion happens here in the boat's time zone (`lib/kismetEvent.js`, tested):
 an all-day event lands at local midnight with `allDay: true`, the same way the
 event form stores one.
 
+**Editing it here updates Kismet.** A change to the upcoming copy's name, notes,
+place or dates is sent to Kismet's `POST /api/rally-edit` straight after saving
+(`/api/kismet-push`, called from `useEvents.updateEvent`). A daily sweep (10:37 UTC)
+catches an edit from any screen that writes Firestore itself, or one whose send
+failed. Changes are detected from content, not from which screen made them: each
+time Kismet writes the event, a fingerprint of those fields is stored as
+`kismet.syncedHash`, and a mismatch means it was edited here since. Kismet answers
+with its new revision, which is stored so nothing echoes back. Past years' copies
+are never sent. If both sides change the same event, the later edit wins.
+
 **Editing the event in Kismet updates its Rally copy**: name, dates, time, place
 and notes. That includes an edit that moves it into another year (move this
 December's date to November, and the next one is next year's). The upcoming copy
