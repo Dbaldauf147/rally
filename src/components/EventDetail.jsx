@@ -25,6 +25,7 @@ import { format } from 'date-fns';
 import { RSVPWidget } from './RSVPWidget';
 import { ChatPanel } from './ChatPanel';
 import { isRecurring, repeatBadgeLabel } from '../lib/recurrence';
+import { isFromKismet, kismetLink, kismetNote } from '../lib/kismetSource';
 import { normalizeGuestListReview, guestListReviewYear } from '../lib/guestListReview';
 import { GuestListReview } from './GuestListReview';
 import { secretSantaEnabled, looksLikeGiftExchange } from '../lib/secretSanta';
@@ -2242,6 +2243,21 @@ export function EventDetail() {
                 </button>
                 <button className={styles.editBtn} type="button" disabled={savingTitle} onClick={() => setTitleDraft(null)}>Cancel</button>
               </form>
+            )}
+            {isFromKismet(event) && (
+              <a
+                data-testid="from-kismet"
+                href={kismetLink(event)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={kismetNote(event)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
+                  fontSize: '0.72rem', fontWeight: 700, textDecoration: 'none',
+                  color: '#0369A1', background: '#E0F2FE', border: '1px solid #7DD3FC',
+                  borderRadius: 'var(--radius-full)', padding: '0.2rem 0.55rem',
+                }}
+              >⛵ From Kismet ↗</a>
             )}
             {event.cancelled && (
               <span style={{

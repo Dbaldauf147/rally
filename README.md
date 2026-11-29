@@ -63,6 +63,14 @@ here survives until somebody changes the event in Kismet. Members, RSVPs, roster
 and expenses are never touched after creation. Deleting the event in Kismet, or
 switching the sync off, never deletes anything here.
 
+Each one wears a **⛵ From Kismet** badge, on its card and on the event page.
+On the event page the badge links back to the Kismet board it came from, and its
+tooltip says the name, dates, place and notes are kept in step with Kismet, so
+that's where to change them. They're created with their dates settled
+(`stage: 'finalized'`), like a yearly event from the form. Without that, every
+surface would read them as still being voted on and show the date as TBD. Any
+created before that was set get repaired on Kismet's next daily resend.
+
 ### Getting paid
 
 Two ways out, both one-directional, because neither service will tell us when
