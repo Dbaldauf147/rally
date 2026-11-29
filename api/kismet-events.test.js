@@ -31,7 +31,7 @@ vi.mock('firebase-admin/auth', () => ({
 }));
 vi.mock('firebase-admin/firestore', () => ({
   getFirestore: () => db,
-  Timestamp: { fromDate: (d) => ({ iso: d.toISOString() }) },
+  Timestamp: { fromDate: (d) => ({ iso: d.toISOString(), toDate: () => d }) },
   FieldValue: { serverTimestamp: () => 'SERVER_TS' },
 }));
 
@@ -119,10 +119,59 @@ describe('POST /api/kismet-events', () => {
     expect((await call(launch)).body.status).toBe('unchanged');
   });
 
-  it('keeps each year its own event', async () => {
+  it('keeps each year its own event once the earlier year is over', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-10T15:00:00Z'));
     await call(launch);
-    await call({ ...launch, externalId: 'kismet:b:ev1:2028', date: '2028-04-22', endDate: '2028-04-23', year: 2028 });
+    vi.setSystemTime(new Date('2027-05-01T15:00:00Z'));   // 2027's launch is over; the cron sends 2028
+    const res = await call({ ...launch, externalId: 'kismet:b:ev1:2028', date: '2028-04-22', endDate: '2028-04-23', year: 2028 });
+    vi.useRealTimers();
+    expect(res.body.status).toBe('created');
     expect(docs.size).toBe(2);
+  });
+
+  describe('an edit in Kismet that moves the event across a year', () => {
+    beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-29T15:00:00Z')); });
+    afterEach(() => { vi.useRealTimers(); });
+    const ev = { externalId: 'kismet:b:ev1:2026', title: 'Regatta', date: '2026-12-27', board: 'b', eventId: 'ev1', year: 2026, revision: 100 };
+
+    it('moves the upcoming copy instead of making a second one, keeping its RSVPs', async () => {
+      await call(ev);
+      docs.set('e1', { ...docs.get('e1'), members: { 'u-owner': { rsvp: 'yes' }, guest: { rsvp: 'yes' } } });
+      // Moved to Nov 1, already past this year, so Kismet's next occurrence is 2027's.
+      const res = await call({ ...ev, externalId: 'kismet:b:ev1:2027', date: '2027-11-01', year: 2027, revision: 200 });
+      expect(res.body).toMatchObject({ id: 'e1', status: 'moved', removedDuplicates: 0 });
+      expect(docs.size).toBe(1);
+      expect(docs.get('e1')).toMatchObject({ externalId: 'kismet:b:ev1:2027', date: { iso: '2027-11-01T04:00:00.000Z' }, kismet: { year: 2027 } });
+      expect(Object.keys(docs.get('e1').members)).toEqual(['u-owner', 'guest']);
+      // ...and back again.
+      const back = await call({ ...ev, date: '2026-12-30', revision: 300 });
+      expect(back.body).toMatchObject({ id: 'e1', status: 'moved' });
+      expect(docs.size).toBe(1);
+      expect(docs.get('e1').externalId).toBe('kismet:b:ev1:2026');
+    });
+
+    it('cleans up a duplicate the old behaviour left behind, on the next send', async () => {
+      docs.set('stale', { source: 'kismet', externalId: 'kismet:b:ev1:2026', kismet: { board: 'b', eventId: 'ev1', year: 2026, revision: 100 },
+        date: { toDate: () => new Date('2026-12-27T05:00:00Z') }, title: 'Regatta', stage: 'finalized' });
+      docs.set('current', { source: 'kismet', externalId: 'kismet:b:ev1:2027', kismet: { board: 'b', eventId: 'ev1', year: 2027, revision: 200 },
+        date: { toDate: () => new Date('2027-11-01T04:00:00Z') }, title: 'Regatta', stage: 'finalized' });
+      const res = await call({ ...ev, externalId: 'kismet:b:ev1:2027', date: '2027-11-01', year: 2027, revision: 200 });
+      expect(res.body).toMatchObject({ id: 'current', status: 'unchanged', removedDuplicates: 1 });
+      expect([...docs.keys()]).toEqual(['current']);
+    });
+
+    it('never moves or removes a past year, another event, or another board', async () => {
+      const past = { source: 'kismet', externalId: 'kismet:b:ev1:2025', kismet: { board: 'b', eventId: 'ev1', year: 2025, revision: 1 },
+        date: { toDate: () => new Date('2025-12-27T05:00:00Z') }, title: 'Regatta 2025' };
+      docs.set('past', past);
+      docs.set('otherEvent', { ...past, externalId: 'kismet:b:ev2:2026', kismet: { board: 'b', eventId: 'ev2' }, date: { toDate: () => new Date('2026-12-28T05:00:00Z') } });
+      docs.set('otherBoard', { ...past, externalId: 'kismet:c:ev1:2026', kismet: { board: 'c', eventId: 'ev1' }, date: { toDate: () => new Date('2026-12-28T05:00:00Z') } });
+      const res = await call(ev);
+      expect(res.body.status).toBe('created');
+      expect(docs.get('past').title).toBe('Regatta 2025');
+      expect([...docs.keys()].sort()).toEqual(['e1', 'otherBoard', 'otherEvent', 'past']);
+    });
   });
 
   describe('DELETE — the event was deleted in Kismet', () => {

@@ -20,6 +20,10 @@
 // RSVPs and expenses on them. Answers { deleted: [ids], kept: n }; deleting what's already gone
 // is a 200, so Kismet can retry until it hears back.
 //
+// An edit that moves the event into another year moves its upcoming Rally copy with it (status
+// 'moved') rather than making a second one, and any other upcoming copy of the same Kismet event
+// is removed as a stale duplicate — there is only ever one upcoming copy per Kismet event.
+//
 // Idempotent on `externalId` (Kismet sends one per board, event and year): a retry, or the daily
 // resend Kismet does to make sure each year exists, finds the event it already made. The
 // Kismet-owned fields — title, notes, place, dates — are only overwritten when Kismet's
@@ -30,7 +34,7 @@ import { initializeApp, cert, getApps, getApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
-import { parseKismetEvent, rallyFieldsFor, shouldRemoveOnKismetDelete, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
+import { parseKismetEvent, rallyFieldsFor, isNotOver, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
 
 const DEFAULT_OWNER_EMAIL = 'baldaufdan@gmail.com';
 const APP_URL = 'https://rally-seven-theta.vercel.app';
@@ -75,7 +79,7 @@ async function handleDelete(req, res, tz) {
     for (const d of snap.docs) {
       const data = d.data() || {};
       if (data.source !== 'kismet') continue;
-      if (!shouldRemoveOnKismetDelete(data, new Date(), tz)) { kept++; continue; }
+      if (!isNotOver(data, new Date(), tz)) { kept++; continue; }
       await d.ref.delete();
       deleted.push(d.id);
     }
@@ -124,26 +128,59 @@ export default async function handler(req, res) {
   };
 
   try {
-    const existing = await db.collection('events')
-      .where('externalId', '==', f.externalId)
-      .limit(1)
-      .get();
+    const events = db.collection('events');
+    const now = new Date();
+    const existing = await events.where('externalId', '==', f.externalId).limit(1).get();
 
-    if (!existing.empty) {
-      const snap = existing.docs[0];
+    // This Kismet event's other copies that aren't over yet. There should only ever be one
+    // upcoming copy per Kismet event: the year can change under an edit (move the date past
+    // today and the next occurrence is next year's), and keying on the year alone used to make a
+    // second event while the first kept the old date. Matched on what Kismet stamped, never on
+    // the title.
+    let upcoming = [];
+    if (f.kismet.board && f.kismet.eventId) {
+      const same = await events
+        .where('kismet.board', '==', f.kismet.board)
+        .where('kismet.eventId', '==', f.kismet.eventId)
+        .get();
+      upcoming = same.docs.filter((d) => d.data()?.source === 'kismet' && isNotOver(d.data(), now, tz));
+    }
+
+    let snap = existing.empty ? null : existing.docs[0];
+    // No copy for this year, but one still to come under another: an edit moved the event across
+    // a year. Move that copy rather than make a second one, so the RSVPs on it come along.
+    // The most recently edited one wins if there are several.
+    let moved = false;
+    if (!snap && upcoming.length) {
+      snap = [...upcoming].sort((a, b) => (Number(b.data()?.kismet?.revision) || 0) - (Number(a.data()?.kismet?.revision) || 0))[0];
+      moved = true;
+    }
+    // Any other upcoming copy is a stale duplicate of this one — left behind by the bug above —
+    // so it goes. Past years are never in this list.
+    const duplicates = upcoming.filter((d) => d.id !== snap?.id);
+    const removeDuplicates = async () => {
+      for (const d of duplicates) await d.ref.delete();
+      return duplicates.length;
+    };
+
+    if (snap) {
       const data = snap.data() || {};
       const stored = Number(data.kismet?.revision) || 0;
-      if (f.kismet.revision <= stored) {
+      if (!moved && f.kismet.revision <= stored) {
         // Events made before `stage` was set sat in "Voting" with their date shown as TBD.
         // The daily resend is what repairs them; nothing else about an unchanged event is touched.
-        if (!data.stage) {
-          await snap.ref.update({ stage: 'finalized', updatedAt: FieldValue.serverTimestamp() });
-          return res.status(200).json({ id: snap.id, status: 'updated', url: `${APP_URL}/event/${snap.id}` });
-        }
-        return res.status(200).json({ id: snap.id, status: 'unchanged', url: `${APP_URL}/event/${snap.id}` });
+        const repair = data.stage ? null : { stage: 'finalized', updatedAt: FieldValue.serverTimestamp() };
+        if (repair) await snap.ref.update(repair);
+        const removed = await removeDuplicates();
+        return res.status(200).json({
+          id: snap.id, status: repair ? 'updated' : 'unchanged', removedDuplicates: removed, url: `${APP_URL}/event/${snap.id}`,
+        });
       }
-      await snap.ref.update({ ...fields, updatedAt: FieldValue.serverTimestamp() });
-      return res.status(200).json({ id: snap.id, status: 'updated', url: `${APP_URL}/event/${snap.id}` });
+      await snap.ref.update({ ...fields, stage: data.stage || 'finalized', updatedAt: FieldValue.serverTimestamp() });
+      const removed = await removeDuplicates();
+      return res.status(200).json({
+        id: snap.id, status: moved ? 'moved' : 'updated', removedDuplicates: removed, url: `${APP_URL}/event/${snap.id}`,
+      });
     }
 
     // Shaped like an event created in the app (see src/hooks/useEvents.js createEvent), so
@@ -155,7 +192,7 @@ export default async function handler(req, res) {
     try { owner = await getAuth(app).getUserByEmail(ownerEmail); } catch { owner = null; }
     const key = owner?.uid || ownerEmail.replace(/[.@#$/[\]]/g, '_').toLowerCase();
 
-    const ref = await db.collection('events').add({
+    const ref = await events.add({
       ...fields,
       // Its dates are settled — Kismet only sends events that have them — so it skips the
       // date-poll stages, the way a yearly event from the form does. Without this every surface
