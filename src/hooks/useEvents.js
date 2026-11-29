@@ -4,6 +4,10 @@ import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { activeOccurrence, isRecurring } from '../lib/recurrence';
 import { visibleEvents } from '../lib/eventVisibility';
+import { API_BASE } from '../native';
+
+// The fields Kismet and Rally both keep for an event that came from Kismet.
+const KISMET_SHARED_FIELDS = new Set(['title', 'description', 'location', 'date', 'endDate', 'allDay']);
 
 // A yearly event lives in a single doc whose date/endDate are one occurrence
 // (the anchor). Every consumer of this list — dashboard, cards, the Plans grid,
@@ -140,6 +144,15 @@ export function useEvents() {
 
   async function updateEvent(eventId, data) {
     await updateDoc(doc(db, 'events', eventId), { ...data, updatedAt: serverTimestamp() });
+    // An event that came from Kismet: an edit to the fields Kismet keeps goes back to Kismet.
+    // Fire-and-forget — the server sends only if something actually changed, and a daily sweep
+    // catches anything this misses (an offline save, or a screen that writes Firestore itself).
+    const ev = events.find((e) => e.id === eventId);
+    if (ev?.source === 'kismet' && Object.keys(data || {}).some((k) => KISMET_SHARED_FIELDS.has(k))) {
+      fetch(`${API_BASE}/api/kismet-push`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: eventId }),
+      }).catch(() => {});
+    }
   }
 
   async function deleteEvent(eventId) {

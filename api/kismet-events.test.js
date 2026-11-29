@@ -81,6 +81,10 @@ describe('POST /api/kismet-events', () => {
       externalId: 'kismet:b:ev1:2027', kismet: { board: 'b', eventId: 'ev1', year: 2027, revision: 100 },
     });
     expect(d.members['u-owner']).toEqual({ role: 'owner', rsvp: 'yes', name: 'Owner' });
+    // The fingerprint of what Kismet wrote, as a later read of the stored doc hashes it — so an
+    // untouched event never reads as edited here.
+    const { kismetFieldsHash } = await import('../lib/kismetEvent.js');
+    expect(d.kismet.syncedHash).toBe(kismetFieldsHash({ ...d, date: new Date(d.date.iso), endDate: new Date(d.endDate.iso) }));
     expect(d.shareToken).toMatch(/^[0-9a-f]{12}$/);
   });
 

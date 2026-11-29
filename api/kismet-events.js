@@ -34,7 +34,7 @@ import { initializeApp, cert, getApps, getApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
-import { parseKismetEvent, rallyFieldsFor, isNotOver, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
+import { parseKismetEvent, rallyFieldsFor, isNotOver, kismetFieldsHash, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
 
 const DEFAULT_OWNER_EMAIL = 'baldaufdan@gmail.com';
 const APP_URL = 'https://rally-seven-theta.vercel.app';
@@ -126,6 +126,10 @@ export default async function handler(req, res) {
     externalId: f.externalId,
     kismet: f.kismet,
   };
+  // What Kismet wrote, fingerprinted: an edit made here later shows up as a mismatch, and is sent
+  // back to Kismet (lib/kismetPush.js). Taken from the stored values, so it matches what a later
+  // read of the doc hashes to.
+  fields.kismet = { ...f.kismet, syncedHash: kismetFieldsHash({ ...fields, date: f.start, endDate: f.end }) };
 
   try {
     const events = db.collection('events');
