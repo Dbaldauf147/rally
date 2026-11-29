@@ -74,7 +74,7 @@ describe('POST /api/kismet-events', () => {
     expect(d).toMatchObject({
       title: 'Spring launch', location: 'Norwalk', description: 'fenders', allDay: true, dateTBD: false,
       date: { iso: '2027-04-24T04:00:00.000Z' }, endDate: { iso: '2027-04-25T04:00:00.000Z' },
-      createdBy: 'u-owner', memberUids: ['u-owner'], visibility: 'private', source: 'kismet',
+      createdBy: 'u-owner', memberUids: ['u-owner'], visibility: 'private', source: 'kismet', stage: 'finalized',
       externalId: 'kismet:b:ev1:2027', kismet: { board: 'b', eventId: 'ev1', year: 2027, revision: 100 },
     });
     expect(d.members['u-owner']).toEqual({ role: 'owner', rsvp: 'yes', name: 'Owner' });
@@ -104,6 +104,16 @@ describe('POST /api/kismet-events', () => {
     const d = docs.get('e1');
     expect(d).toMatchObject({ title: 'Launch (moved)', allDay: false, date: { iso: '2027-05-01T14:00:00.000Z' }, endDate: null, cancelled: true });
     expect(Object.keys(d.members)).toEqual(['u-owner', 'g']);
+  });
+
+  it('repairs an event made before stage was set, and nothing else, on the daily resend', async () => {
+    await call(launch);
+    const { stage: _drop, ...noStage } = docs.get('e1');
+    docs.set('e1', { ...noStage, title: 'Renamed in Rally' });
+    const res = await call(launch);
+    expect(res.body.status).toBe('updated');
+    expect(docs.get('e1')).toMatchObject({ stage: 'finalized', title: 'Renamed in Rally' });
+    expect((await call(launch)).body.status).toBe('unchanged');
   });
 
   it('keeps each year its own event', async () => {

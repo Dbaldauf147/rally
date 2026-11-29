@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import { isRecurring, shortRecurrenceLabel, describeRecurrence } from '../lib/recurrence';
 import { formatWhen } from '../lib/eventTime';
 import { guestListReviewYear } from '../lib/guestListReview';
+import { isFromKismet, kismetNote } from '../lib/kismetSource';
 import styles from './EventCard.module.css';
 
 export function EventCard({ event, onClick, votePct, isOrganizer = false }) {
@@ -52,6 +53,19 @@ export function EventCard({ event, onClick, votePct, isOrganizer = false }) {
                 borderRadius: '999px', padding: '0.1rem 0.45rem',
               }}
             >🔁 Yearly · {shortRecurrenceLabel(event.recurrence)}</span>
+          )}
+          {/* Not a link: the whole card is already a button into the event. The event page
+              carries the link back to Kismet. */}
+          {isFromKismet(event) && (
+            <span
+              data-testid="from-kismet"
+              title={kismetNote(event)}
+              style={{
+                fontSize: '0.7rem', fontWeight: 700, color: '#0369A1',
+                background: '#E0F2FE', border: '1px solid #7DD3FC',
+                borderRadius: '999px', padding: '0.1rem 0.45rem',
+              }}
+            >⛵ From Kismet</span>
           )}
           {isOrganizer && guestListReviewYear(event) && (
             <span

@@ -91,8 +91,15 @@ export default async function handler(req, res) {
 
     if (!existing.empty) {
       const snap = existing.docs[0];
-      const stored = Number(snap.data()?.kismet?.revision) || 0;
+      const data = snap.data() || {};
+      const stored = Number(data.kismet?.revision) || 0;
       if (f.kismet.revision <= stored) {
+        // Events made before `stage` was set sat in "Voting" with their date shown as TBD.
+        // The daily resend is what repairs them; nothing else about an unchanged event is touched.
+        if (!data.stage) {
+          await snap.ref.update({ stage: 'finalized', updatedAt: FieldValue.serverTimestamp() });
+          return res.status(200).json({ id: snap.id, status: 'updated', url: `${APP_URL}/event/${snap.id}` });
+        }
         return res.status(200).json({ id: snap.id, status: 'unchanged', url: `${APP_URL}/event/${snap.id}` });
       }
       await snap.ref.update({ ...fields, updatedAt: FieldValue.serverTimestamp() });
@@ -110,6 +117,10 @@ export default async function handler(req, res) {
 
     const ref = await db.collection('events').add({
       ...fields,
+      // Its dates are settled — Kismet only sends events that have them — so it skips the
+      // date-poll stages, the way a yearly event from the form does. Without this every surface
+      // reads it as still being voted on and shows the date as TBD.
+      stage: 'finalized',
       createdBy: key,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
