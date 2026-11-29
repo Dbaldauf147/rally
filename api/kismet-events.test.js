@@ -7,17 +7,20 @@ let nextId = 0;
 const refFor = (id) => ({
   id,
   update: async (patch) => { docs.set(id, { ...docs.get(id), ...patch }); },
+  delete: async () => { docs.delete(id); },
 });
+const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+// where() chains, on dotted paths, like Firestore's equality filters.
+const queryOf = (filters) => {
+  const run = async () => {
+    const hits = [...docs.entries()].filter(([, d]) => filters.every(([f, v]) => at(d, f) === v))
+      .map(([id, d]) => ({ id, ref: refFor(id), data: () => d }));
+    return { empty: hits.length === 0, docs: hits };
+  };
+  return { where: (f, _op, v) => queryOf([...filters, [f, v]]), limit: () => ({ get: run }), get: run };
+};
 const events = {
-  where: (field, op, value) => ({
-    limit: () => ({
-      get: async () => {
-        const hits = [...docs.entries()].filter(([, d]) => d[field] === value)
-          .map(([id, d]) => ({ id, ref: refFor(id), data: () => d }));
-        return { empty: hits.length === 0, docs: hits };
-      },
-    }),
-  }),
+  where: (f, op, v) => queryOf([[f, v]]),
   add: async (data) => { const id = `e${++nextId}`; docs.set(id, data); return { id }; },
 };
 const db = { collection: (name) => { if (name !== 'events') throw new Error(name); return events; } };
@@ -34,9 +37,9 @@ vi.mock('firebase-admin/firestore', () => ({
 
 const { default: handler } = await import('./kismet-events.js');
 
-const call = async (body, { secret = 's3cret', method = 'POST' } = {}) => {
+const call = async (body, { secret = 's3cret', method = 'POST', query = {} } = {}) => {
   const res = { setHeader: vi.fn(), status(c) { res.code = c; return res; }, json(b) { res.body = b; return res; } };
-  await handler({ method, headers: { 'x-kismet-secret': secret }, body }, res);
+  await handler({ method, headers: { 'x-kismet-secret': secret }, body, query }, res);
   return res;
 };
 const launch = { externalId: 'kismet:b:ev1:2027', title: 'Spring launch', date: '2027-04-24', endDate: '2027-04-25',
@@ -120,5 +123,43 @@ describe('POST /api/kismet-events', () => {
     await call(launch);
     await call({ ...launch, externalId: 'kismet:b:ev1:2028', date: '2028-04-22', endDate: '2028-04-23', year: 2028 });
     expect(docs.size).toBe(2);
+  });
+
+  describe('DELETE — the event was deleted in Kismet', () => {
+    const del = (query, opts = {}) => call(undefined, { method: 'DELETE', query, ...opts });
+    const ts = (iso) => ({ toDate: () => new Date(iso) });
+    beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2027-06-13T15:00:00Z')); });
+    afterEach(() => { vi.useRealTimers(); });
+    const seed = (id, over) => docs.set(id, { source: 'kismet', kismet: { board: 'b', eventId: 'ev1' }, ...over });
+
+    it('removes the copies that are still to come, and keeps past years', async () => {
+      seed('past', { date: ts('2026-06-12T04:00:00Z'), endDate: ts('2026-06-13T04:00:00Z') });
+      seed('now', { date: ts('2027-06-12T04:00:00Z'), endDate: ts('2027-06-13T04:00:00Z') }); // last day is today
+      seed('next', { date: ts('2028-06-10T04:00:00Z'), endDate: null });
+      const res = await del({ board: 'b', eventId: 'ev1' });
+      expect(res.code).toBe(200);
+      expect(res.body).toEqual({ deleted: ['now', 'next'], kept: 1 });
+      expect([...docs.keys()]).toEqual(['past']);
+    });
+
+    it("never touches another board's or another event's copies, or an event Rally made itself", async () => {
+      seed('mine', { date: ts('2027-12-01T05:00:00Z') });
+      seed('otherEvent', { kismet: { board: 'b', eventId: 'ev2' }, date: ts('2027-12-01T05:00:00Z') });
+      seed('otherBoard', { kismet: { board: 'c', eventId: 'ev1' }, date: ts('2027-12-01T05:00:00Z') });
+      seed('handMade', { source: undefined, date: ts('2027-12-01T05:00:00Z') });
+      const res = await del({ board: 'b', eventId: 'ev1' });
+      expect(res.body.deleted).toEqual(['mine']);
+      expect([...docs.keys()].sort()).toEqual(['handMade', 'otherBoard', 'otherEvent']);
+    });
+
+    it('answers 200 when there is nothing left, so a retry settles', async () => {
+      expect((await del({ board: 'b', eventId: 'gone' })).body).toEqual({ deleted: [], kept: 0 });
+    });
+
+    it('needs the secret and both ids', async () => {
+      expect((await del({ board: 'b', eventId: 'ev1' }, { secret: 'nope' })).code).toBe(401);
+      expect((await del({ board: 'b' })).code).toBe(400);
+      expect((await del({ board: '../../x', eventId: '' })).code).toBe(400);
+    });
   });
 });

@@ -14,17 +14,23 @@
 //   RALLY_OWNER_EMAIL         whose events these are (defaults below)
 //   RALLY_TIMEZONE            the boat's time zone (default America/New_York)
 //
+// DELETE /api/kismet-events?board=<code>&eventId=<id> is Kismet saying the event was deleted
+// there. Its Rally copies that aren't over yet are deleted too, the same way Rally's own Delete
+// does it (the event doc goes). Past years stay: they're the record of what happened, with
+// RSVPs and expenses on them. Answers { deleted: [ids], kept: n }; deleting what's already gone
+// is a 200, so Kismet can retry until it hears back.
+//
 // Idempotent on `externalId` (Kismet sends one per board, event and year): a retry, or the daily
 // resend Kismet does to make sure each year exists, finds the event it already made. The
 // Kismet-owned fields — title, notes, place, dates — are only overwritten when Kismet's
 // `revision` is newer than the one stored, so an edit made in Rally survives until the event is
-// actually edited in Kismet. Deleting or switching off sync in Kismet never deletes anything here.
+// actually edited in Kismet. Switching sync off in Kismet deletes nothing here.
 /* global process */
 import { initializeApp, cert, getApps, getApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
-import { parseKismetEvent, rallyFieldsFor, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
+import { parseKismetEvent, rallyFieldsFor, shouldRemoveOnKismetDelete, DEFAULT_TIMEZONE } from '../lib/kismetEvent.js';
 
 const DEFAULT_OWNER_EMAIL = 'baldaufdan@gmail.com';
 const APP_URL = 'https://rally-seven-theta.vercel.app';
@@ -47,9 +53,41 @@ function secretMatches(given, expected) {
   return diff === 0;
 }
 
+const cleanKey = (v) => String(v == null ? '' : v).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+
+async function handleDelete(req, res, tz) {
+  const board = cleanKey(req.query?.board);
+  const eventId = cleanKey(req.query?.eventId);
+  if (!board || !eventId) return res.status(400).json({ error: 'board and eventId are required' });
+
+  const app = rallyApp();
+  if (!app) return res.status(500).json({ error: 'Rally credentials are not configured' });
+  const db = getFirestore(app);
+  try {
+    // Matched on what Kismet stamped, never on the title: a Rally event with the same name that
+    // someone made by hand is not Kismet's to delete.
+    const snap = await db.collection('events')
+      .where('kismet.board', '==', board)
+      .where('kismet.eventId', '==', eventId)
+      .get();
+    const deleted = [];
+    let kept = 0;
+    for (const d of snap.docs) {
+      const data = d.data() || {};
+      if (data.source !== 'kismet') continue;
+      if (!shouldRemoveOnKismetDelete(data, new Date(), tz)) { kept++; continue; }
+      await d.ref.delete();
+      deleted.push(d.id);
+    }
+    return res.status(200).json({ deleted, kept });
+  } catch (err) {
+    return res.status(500).json({ error: `Could not delete: ${err.message}` });
+  }
+}
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
+  if (req.method !== 'POST' && req.method !== 'DELETE') {
+    res.setHeader('Allow', 'POST, DELETE');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
@@ -58,6 +96,8 @@ export default async function handler(req, res) {
   if (!secretMatches(req.headers['x-kismet-secret'], expected)) {
     return res.status(401).json({ error: 'Bad Kismet secret' });
   }
+
+  if (req.method === 'DELETE') return handleDelete(req, res, (process.env.RALLY_TIMEZONE || DEFAULT_TIMEZONE).trim());
 
   // The body is checked before credentials: a malformed post is the caller's problem whether
   // or not this deployment is wired up.

@@ -56,13 +56,18 @@ conversion happens here in the boat's time zone (`lib/kismetEvent.js`, tested):
 an all-day event lands at local midnight with `allDay: true`, the same way the
 event form stores one.
 
+**Deleting the event in Kismet deletes its Rally copies that aren't over yet**
+(`DELETE /api/kismet-events?board=…&eventId=…`), the same way Rally's own Delete
+does. **Past years stay**, because they're the record of what happened, with RSVPs
+and expenses on them. Matching is on what Kismet stamped (board and event id),
+never on the title, so an event you made here by hand is never touched.
+Switching the sync off in Kismet deletes nothing.
+
 It is idempotent on `externalId`, which is one per board, event and year. Kismet
 resends daily to make sure each year exists, and a resend changes nothing unless
 the Kismet event was actually edited since. So a rename or a cancellation made
 here survives until somebody changes the event in Kismet. Members, RSVPs, rosters
-and expenses are never touched after creation. Deleting the event in Kismet, or
-switching the sync off, never deletes anything here.
-
+and expenses are never touched after creation. 
 Each one wears a **⛵ From Kismet** badge, on its card and on the event page.
 On the event page the badge links back to the Kismet board it came from, and its
 tooltip says the name, dates, place and notes are kept in step with Kismet, so
