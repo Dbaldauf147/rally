@@ -56,6 +56,14 @@ conversion happens here in the boat's time zone (`lib/kismetEvent.js`, tested):
 an all-day event lands at local midnight with `allDay: true`, the same way the
 event form stores one.
 
+**Editing the event in Kismet updates its Rally copy**: name, dates, time, place
+and notes. That includes an edit that moves it into another year (move this
+December's date to November, and the next one is next year's). The upcoming copy
+**moves** with it, RSVPs included, rather than a second event appearing while the
+first keeps the old date. There's only ever one upcoming copy per Kismet event,
+and any other upcoming copy is removed as a stale duplicate. Past years are never
+moved or removed.
+
 **Deleting the event in Kismet deletes its Rally copies that aren't over yet**
 (`DELETE /api/kismet-events?board=…&eventId=…`), the same way Rally's own Delete
 does. **Past years stay**, because they're the record of what happened, with RSVPs
