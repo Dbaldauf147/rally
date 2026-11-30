@@ -41,7 +41,7 @@ import { formatWhen, isAllDay, timeInputValue, withTimeOfDay } from '../lib/even
 import { EventForm } from './EventForm';
 import { EventOutreach } from './EventOutreach';
 import { shownTabs, tabSetting } from '../lib/eventTabs';
-import { outreachMessage, inviteMessage, gmailComposeUrl } from '../lib/eventOutreach';
+import { outreachMessage, inviteMessage, composeWithGuestTable } from '../lib/eventOutreach';
 import { showsTripPlanning } from '../lib/eventPlanning';
 import { DEFAULT_REMINDER_INTERVALS, reminderSendDates, hasMissingAnswers } from '../lib/autoReminders';
 import { DEFAULT_EVENT_REMINDER_DAYS, eventReminderRecipients, eventReminderSchedule, eventRemindersSentFor } from '../lib/eventReminders';
@@ -5176,6 +5176,27 @@ export function EventDetail() {
           return true;
         };
         const emailOf = (uid, m) => m.email || (uid.includes('@') ? uid : '');
+        // Where everyone stands, under every email: the same reading of RSVPs,
+        // overrides and votes as the People & Poll table, and its date
+        // columns while the date is still open. A text stays short.
+        const statusOf = (uid, m) => {
+          if (isGoingYes(uid, m)) return 'going';
+          const att = getAttendance(uid, m);
+          if (att.overridden ? att.status === 'notgoing' : (m.rsvp === 'no' || att.status === 'notgoing')) return 'notgoing';
+          return isGoingYesMaybe(uid, m) ? 'maybe' : 'tbd';
+        };
+        const tableOptions = event.stage === 'finalized' ? [] : visibleOptions;
+        const emailTable = {
+          guests: members.map(([uid, m]) => ({
+            name: m.name || emailOf(uid, m),
+            status: statusOf(uid, m),
+            votes: Object.fromEntries(tableOptions.map(o => [o.id, dayVoteOf(uid, o)])),
+          })),
+          options: tableOptions.map(o => {
+            const day = fmtOptWeekday(o);
+            return { id: o.id, label: day ? `${day} ${fmtOpt(o)}` : fmtOpt(o) };
+          }),
+        };
         const reach = (channel, audience) => members.filter(([uid, m]) =>
           inAudience(audience, uid, m) && (channel === 'text' ? !!m.phone : !!emailOf(uid, m)));
         const send = (choice) => {
@@ -5197,24 +5218,26 @@ export function EventDetail() {
             return;
           }
           const to = reach('email', choice.audience);
-          window.open(gmailComposeUrl(to.map(([uid, m]) => emailOf(uid, m)), message), '_blank');
+          window.open(composeWithGuestTable(to.map(([uid, m]) => emailOf(uid, m)), message, emailTable), '_blank');
           const updates = {};
           to.forEach(([uid]) => { updates[`members.${uid}.emailed`] = new Date().toISOString(); });
           if (Object.keys(updates).length > 0) updateEvent(eventId, updates);
         };
+        const inviteMsg = inviteMessage({
+          title: event.title,
+          location: event.location,
+          dateStr: event.dateTBD ? '' : formatWhen(event, date, 'EEEE, MMMM d, yyyy'),
+          inviteLink,
+          fromName: user?.displayName,
+        });
         return (
           <EventOutreach
             dateTBD={!!event.dateTBD}
             hasGuests={members.some(([uid]) => uid !== user?.uid)}
             share={{
               link: inviteLink,
-              message: inviteMessage({
-                title: event.title,
-                location: event.location,
-                dateStr: event.dateTBD ? '' : formatWhen(event, date, 'EEEE, MMMM d, yyyy'),
-                inviteLink,
-                fromName: user?.displayName,
-              }),
+              message: inviteMsg,
+              emailUrl: composeWithGuestTable([], inviteMsg, emailTable),
             }}
             count={(channel, audience) => reach(channel, audience).length}
             onSend={send}
