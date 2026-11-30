@@ -23,8 +23,8 @@ const choice = (on, disabled) => ({
 
    Below that is the other half of reaching out: the invite link, for someone
    who isn't on the guest list yet. `share` is { link, message: { subject,
-   body }, emailUrl? } — the email carries more than a text (the guest table),
-   so it comes as its own ready compose link. With no guests to pick from (`hasGuests` false) it is the whole
+   body }, onEmail? } — the email carries more than a text (the guest table),
+   so the page opens it. With no guests to pick from (`hasGuests` false) it is the whole
    dialog. */
 const shareBtn = {
   display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
@@ -107,7 +107,7 @@ export function EventOutreach({ dateTBD, hasGuests = true, share, count, onSend,
             </p>
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
               <button type="button" style={shareBtn} onClick={() => window.open(`sms:?body=${encodeURIComponent(share.message.body)}`, '_blank')}>💬 Text</button>
-              <button type="button" style={shareBtn} onClick={() => window.open(share.emailUrl || gmailComposeUrl([], share.message), '_blank')}>✉ Email</button>
+              <button type="button" style={shareBtn} onClick={() => (share.onEmail ? share.onEmail() : window.open(gmailComposeUrl([], share.message), '_blank'))}>✉ Email</button>
               <button type="button" style={shareBtn} onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(share.message.body)}`, '_blank')}>📱 WhatsApp</button>
               <button type="button" style={shareBtn} onClick={() => copy('message', share.message.body)}>📋 {copied === 'message' ? '✓ Copied' : 'Copy message'}</button>
               <button type="button" style={shareBtn} onClick={() => copy('link', share.link)}>🔗 {copied === 'link' ? '✓ Copied' : 'Copy link'}</button>

@@ -185,3 +185,66 @@ export function composeWithGuestTable(emails, message, table, max = MAX_COMPOSE_
   const fitted = url(guestTable({ ...table, perGuestVotes: false, limit: lo }));
   return fitted.length <= max ? fitted : gmailComposeUrl(emails, message);
 }
+
+/*
+ * The same guest table as the People & Poll grid, as HTML to paste into an
+ * email: a row per person (linked couples together, as on the page), a column
+ * per open date headed by its Going / TBD / Not going counts, and each vote as
+ * the page draws it — a solid mark for a vote cast, a dashed one for a vote
+ * assumed from a linked partner. With no dates to show (the date is set, or
+ * none are open) it is a name and where they stand.
+ *
+ * A Gmail compose link can only carry plain text, so this goes on the
+ * clipboard and is pasted in; inline styles only, as email clients drop <style>.
+ *
+ *   rows:    [{ name, link?: { name, mutual }, status, cells: [{ vote: 'yes'|'maybe'|'no'|null, assumed }] }]
+ *   options: [{ weekday, date, tally: { yes, maybe, no, assumed } }]
+ */
+const VOTE_CELL = { yes: ['✓', '#DCFCE7', '#16A34A'], maybe: ['?', '#FEF3C7', '#D97706'], no: ['✗', '#FEE2E2', '#DC2626'] };
+const STATUS_COLOR = { going: '#16A34A', maybe: '#D97706', tbd: '#6B7280', notgoing: '#DC2626' };
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function guestTableHtml({ rows = [], options = [] }) {
+  const list = rows.filter((r) => r && String(r.name || '').trim());
+  if (list.length === 0) return '';
+  const font = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;";
+  const th = `${font}padding:6px 10px;border-bottom:1px solid #E5E7EB;font-size:11px;font-weight:600;color:#6B7280;`;
+  const td = `${font}padding:5px 10px;border-bottom:1px solid #F1F2F4;font-size:13px;`;
+
+  const mark = (c) => {
+    const v = VOTE_CELL[c?.vote];
+    if (!v) return '<span style="color:#9CA3AF;">–</span>';
+    const [glyph, fill, ink] = v;
+    const look = c.assumed
+      ? `background:transparent;border:1px dashed ${ink};`
+      : `background:${fill};border:1px solid ${fill};`;
+    return `<span style="display:inline-block;width:20px;height:20px;line-height:20px;border-radius:50%;text-align:center;font-weight:700;font-size:12px;color:${ink};${look}">${glyph}</span>`;
+  };
+
+  const head = options.length
+    ? options.map((o) => `<th style="${th}text-align:center;white-space:nowrap;">`
+      + (o.weekday ? `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">${esc(o.weekday)}</div>` : '')
+      + `<div style="font-size:12px;color:#374151;">${esc(o.date)}</div>`
+      + `<div style="margin-top:4px;font-size:10px;font-weight:700;line-height:1.35;">`
+      + `<div style="color:#16A34A;">Going ${o.tally?.yes || 0}</div>`
+      + `<div style="color:#D97706;">TBD ${o.tally?.maybe || 0}</div>`
+      + `<div style="color:#DC2626;">Not going ${o.tally?.no || 0}</div>`
+      + (o.tally?.assumed ? `<div style="color:#9CA3AF;font-weight:600;">${o.tally.assumed} assumed</div>` : '')
+      + '</div></th>').join('')
+    : `<th style="${th}text-align:left;">Status</th>`;
+
+  const body = list.map((r) => {
+    const link = r.link?.name
+      ? ` <span style="font-weight:400;font-size:11px;color:#9CA3AF;">${r.link.mutual ? '⇄' : '↳'} ${esc(r.link.name)}</span>`
+      : '';
+    const cells = options.length
+      ? options.map((_, i) => `<td style="${td}text-align:center;">${mark(r.cells?.[i])}</td>`).join('')
+      : `<td style="${td}font-weight:600;color:${STATUS_COLOR[r.status] || STATUS_COLOR.tbd};">${esc(STATUS_LABEL[r.status] || STATUS_LABEL.tbd)}</td>`;
+    return `<tr><td style="${td}font-weight:600;color:#111827;white-space:nowrap;">${esc(r.name)}${link}</td>${cells}</tr>`;
+  }).join('');
+
+  const key = options.length
+    ? `<p style="${font}font-size:11px;color:#9CA3AF;margin:6px 0 0;">✓ works · ? maybe · ✗ can’t · – no vote yet · dashed = assumed from a linked partner</p>`
+    : '';
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #E5E7EB;"><thead><tr><th style="${th}text-align:left;">Person</th>${head}</tr></thead><tbody>${body}</tbody></table>${key}`;
+}

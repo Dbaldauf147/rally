@@ -41,7 +41,7 @@ import { formatWhen, isAllDay, timeInputValue, withTimeOfDay } from '../lib/even
 import { EventForm } from './EventForm';
 import { EventOutreach } from './EventOutreach';
 import { shownTabs, tabSetting } from '../lib/eventTabs';
-import { outreachMessage, inviteMessage, composeWithGuestTable } from '../lib/eventOutreach';
+import { outreachMessage, inviteMessage, composeWithGuestTable, gmailComposeUrl, guestTableHtml, guestTable } from '../lib/eventOutreach';
 import { showsTripPlanning } from '../lib/eventPlanning';
 import { DEFAULT_REMINDER_INTERVALS, reminderSendDates, hasMissingAnswers } from '../lib/autoReminders';
 import { DEFAULT_EVENT_REMINDER_DAYS, eventReminderRecipients, eventReminderSchedule, eventRemindersSentFor } from '../lib/eventReminders';
@@ -141,6 +141,13 @@ export function EventDetail() {
   const initialTabPickedRef = useRef(false);
   const [result, setResult] = useState(null);
   const [showReachOut, setShowReachOut] = useState(false);
+  // After an email opens with the guest table on the clipboard: the reminder to paste it.
+  const [pasteHint, setPasteHint] = useState(false);
+  useEffect(() => {
+    if (!pasteHint) return undefined;
+    const t = setTimeout(() => setPasteHint(false), 20000);
+    return () => clearTimeout(t);
+  }, [pasteHint]);
   const [inviteSending, setInviteSending] = useState(false);
   const [boatCopied, setBoatCopied] = useState(false);
   const [boatSynced, setBoatSynced] = useState(false);
@@ -5197,6 +5204,41 @@ export function EventDetail() {
             return { id: o.id, label: day ? `${day} ${fmtOpt(o)}` : fmtOpt(o) };
           }),
         };
+        // The same grid as People & Poll, to paste into the email: its rows
+        // (sorted by name, couples together), dashed marks for assumed votes,
+        // and each date's counts.
+        const gridMembers = clusterMembers([...members].sort(([ua, ma], [ub, mb]) =>
+          (ma.name || '').localeCompare(mb.name || '', undefined, { sensitivity: 'base' }) || ua.localeCompare(ub))).flat();
+        const memberMap = new Map(members);
+        const emailGrid = {
+          rows: gridMembers.map(([uid, m]) => {
+            const target = m.plusOneOf ? memberMap.get(m.plusOneOf) : null;
+            return {
+              name: m.name || emailOf(uid, m),
+              link: target ? { name: target.name || 'Guest', mutual: target.plusOneOf === uid } : null,
+              status: statusOf(uid, m),
+              cells: tableOptions.map(o => { const [vote, assumed] = dayVoteEntry(uid, o); return { vote, assumed }; }),
+            };
+          }),
+          options: tableOptions.map(o => ({ weekday: fmtOptWeekday(o), date: fmtOpt(o), tally: tallyFor(o, gridMembers) })),
+        };
+        // Put the grid on the clipboard (rich, with the text list as its plain
+        // version) and open the email for pasting; where the browser won't
+        // copy, the email carries the text list instead, as before.
+        const openEmail = async (emails, message) => {
+          let copied = false;
+          try {
+            if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+              await navigator.clipboard.write([new ClipboardItem({
+                'text/html': new Blob([guestTableHtml(emailGrid)], { type: 'text/html' }),
+                'text/plain': new Blob([guestTable(emailTable)], { type: 'text/plain' }),
+              })]);
+              copied = true;
+            }
+          } catch { /* no clipboard: fall back to the text list */ }
+          window.open(copied ? gmailComposeUrl(emails, message) : composeWithGuestTable(emails, message, emailTable), '_blank');
+          if (copied) setPasteHint(true);
+        };
         const reach = (channel, audience) => members.filter(([uid, m]) =>
           inAudience(audience, uid, m) && (channel === 'text' ? !!m.phone : !!emailOf(uid, m)));
         const send = (choice) => {
@@ -5218,7 +5260,7 @@ export function EventDetail() {
             return;
           }
           const to = reach('email', choice.audience);
-          window.open(composeWithGuestTable(to.map(([uid, m]) => emailOf(uid, m)), message, emailTable), '_blank');
+          openEmail(to.map(([uid, m]) => emailOf(uid, m)), message);
           const updates = {};
           to.forEach(([uid]) => { updates[`members.${uid}.emailed`] = new Date().toISOString(); });
           if (Object.keys(updates).length > 0) updateEvent(eventId, updates);
@@ -5237,7 +5279,7 @@ export function EventDetail() {
             share={{
               link: inviteLink,
               message: inviteMsg,
-              emailUrl: composeWithGuestTable([], inviteMsg, emailTable),
+              onEmail: () => openEmail([], inviteMsg),
             }}
             count={(channel, audience) => reach(channel, audience).length}
             onSend={send}
@@ -5245,6 +5287,14 @@ export function EventDetail() {
           />
         );
       })()}
+
+      {pasteHint && (
+        <div role="status" data-testid="paste-hint" style={{ position: 'fixed', left: '50%', bottom: '1.25rem', transform: 'translateX(-50%)', zIndex: 2000, width: 'min(92vw, 420px)', boxSizing: 'border-box', display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.8rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--color-text)', color: 'var(--color-surface)', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontSize: '0.85rem', lineHeight: 1.4 }}>
+          <span aria-hidden="true">📋</span>
+          <span style={{ flex: 1 }}><strong>The guest table is copied.</strong> In the email, click below your message and paste (Ctrl+V, or ⌘V on a Mac).</span>
+          <button type="button" onClick={() => setPasteHint(false)} aria-label="Dismiss" style={{ border: 'none', background: 'none', color: 'inherit', fontSize: '1.1rem', lineHeight: 1, cursor: 'pointer', padding: 0 }}>×</button>
+        </div>
+      )}
 
       {/* Edit member modal */}
       {showFinalize && (
