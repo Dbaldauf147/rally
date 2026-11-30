@@ -248,3 +248,11 @@ export function guestTableHtml({ rows = [], options = [] }) {
     : '';
   return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #E5E7EB;"><thead><tr><th style="${th}text-align:left;">Person</th>${head}</tr></thead><tbody>${body}</tbody></table>${key}`;
 }
+
+/** The HTML body for a Gmail draft: the message (escaped, links made clickable, line breaks kept) with the table under it. */
+export function emailHtml(body, tableHtml = '') {
+  const text = esc(String(body || '').replace(/\r\n?/g, '\n'))
+    .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`)
+    .replace(/\n/g, '<br>\n');
+  return `<div dir="ltr" style="font-family:Arial,sans-serif;font-size:14px;">${text}</div>${tableHtml ? `<br>\n${tableHtml}` : ''}`;
+}

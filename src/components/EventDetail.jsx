@@ -18,7 +18,7 @@ import { smsLink, recipientsFor, togglePicked, textProgress, draftToSave, savedD
 import { noteOf, voteUpdate, noteUpdate } from '../lib/voteNotes';
 import { fetchEventClimate, normalFor, SPREAD } from '../lib/climate';
 import { geocode } from '../lib/weather';
-import { WEB_ORIGIN } from '../native';
+import { WEB_ORIGIN, API_BASE, isNativeApp } from '../native';
 import { useAuth } from '../contexts/AuthContext';
 import { useEvents } from '../hooks/useEvents';
 import { format } from 'date-fns';
@@ -41,7 +41,7 @@ import { formatWhen, isAllDay, timeInputValue, withTimeOfDay } from '../lib/even
 import { EventForm } from './EventForm';
 import { EventOutreach } from './EventOutreach';
 import { shownTabs, tabSetting } from '../lib/eventTabs';
-import { outreachMessage, inviteMessage, composeWithGuestTable, gmailComposeUrl, guestTableHtml, guestTable } from '../lib/eventOutreach';
+import { outreachMessage, inviteMessage, composeWithGuestTable, gmailComposeUrl, guestTableHtml, guestTable, withGuestTable, emailHtml } from '../lib/eventOutreach';
 import { showsTripPlanning } from '../lib/eventPlanning';
 import { DEFAULT_REMINDER_INTERVALS, reminderSendDates, hasMissingAnswers } from '../lib/autoReminders';
 import { DEFAULT_EVENT_REMINDER_DAYS, eventReminderRecipients, eventReminderSchedule, eventRemindersSentFor } from '../lib/eventReminders';
@@ -141,13 +141,43 @@ export function EventDetail() {
   const initialTabPickedRef = useRef(false);
   const [result, setResult] = useState(null);
   const [showReachOut, setShowReachOut] = useState(false);
-  // After an email opens with the guest table on the clipboard: the reminder to paste it.
-  const [pasteHint, setPasteHint] = useState(false);
+  // After an email opens: { kind: 'drafted', account } when the table went
+  // straight into a Gmail draft, or { kind: 'paste' | 'text', reason } when it
+  // couldn't (no Gmail connection that can write drafts) and fell back.
+  const [emailNote, setEmailNote] = useState(null);
   useEffect(() => {
-    if (!pasteHint) return undefined;
-    const t = setTimeout(() => setPasteHint(false), 20000);
+    if (!emailNote) return undefined;
+    const t = setTimeout(() => setEmailNote(null), emailNote.kind === 'drafted' ? 8000 : 25000);
     return () => clearTimeout(t);
-  }, [pasteHint]);
+  }, [emailNote]);
+  // The Gmail sign-in window says when it's done (api/google-callback.js).
+  useEffect(() => {
+    if (emailNote?.kind !== 'connecting') return undefined;
+    const onMessage = (e) => {
+      if (e.origin !== window.location.origin && !isNativeApp()) return;
+      if (e.data?.type === 'gmail-connected') setEmailNote({ kind: 'connected', account: e.data.email || '' });
+      if (e.data?.type === 'gmail-error') setEmailNote({ kind: 'error', message: `Gmail didn’t connect — ${e.data.error || 'try again'}` });
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [emailNote]);
+  // The Gmail connection the Venues tab uses also writes these drafts.
+  async function connectGmail() {
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch(`${API_BASE}/api/wedding-venues`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: 'connect', loginHint: user.email || '' }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) throw new Error(d.error || `HTTP ${r.status}`);
+      window.open(d.url, 'rally-gmail-connect', 'width=520,height=680');
+      setEmailNote({ kind: 'connecting' });
+    } catch (err) {
+      setEmailNote({ kind: 'error', message: `Couldn’t start the Gmail sign-in — ${err.message}` });
+    }
+  }
   const [inviteSending, setInviteSending] = useState(false);
   const [boatCopied, setBoatCopied] = useState(false);
   const [boatSynced, setBoatSynced] = useState(false);
@@ -5222,10 +5252,43 @@ export function EventDetail() {
           }),
           options: tableOptions.map(o => ({ weekday: fmtOptWeekday(o), date: fmtOpt(o), tally: tallyFor(o, gridMembers) })),
         };
-        // Put the grid on the clipboard (rich, with the text list as its plain
-        // version) and open the email for pasting; where the browser won't
-        // copy, the email carries the text list instead, as before.
+        // Save the email as a draft in the organizer's Gmail with the grid
+        // already in it (api/event-email.js), and open that draft. Without a
+        // Gmail connection that can write drafts, fall back: the grid goes on
+        // the clipboard (rich, with the text list as its plain version) for
+        // pasting into a compose link — or, where the browser won't copy, the
+        // compose link carries the text list.
         const openEmail = async (emails, message) => {
+          // Opened now, inside the click, so the browser doesn't block it once
+          // the draft comes back.
+          const win = isNativeApp() ? null : window.open('', '_blank');
+          if (win) { try { win.document.title = 'Opening Gmail…'; win.document.body.textContent = 'Opening Gmail…'; } catch { /* cross-origin already */ } }
+          const go = (url) => {
+            if (win && !win.closed) win.location.href = url;
+            else window.open(url, '_blank');
+          };
+          let reason = 'error';
+          try {
+            const token = await user.getIdToken();
+            const r = await fetch(`${API_BASE}/api/event-email`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                to: emails,
+                subject: message.subject,
+                body: withGuestTable(message, guestTable(emailTable)).body,
+                html: emailHtml(message.body, guestTableHtml(emailGrid)),
+              }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.url) {
+              go(d.url);
+              setEmailNote({ kind: 'drafted', account: d.account || '' });
+              return;
+            }
+            reason = d.code || 'error';
+          } catch { /* fall back below */ }
+
           let copied = false;
           try {
             if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
@@ -5236,8 +5299,8 @@ export function EventDetail() {
               copied = true;
             }
           } catch { /* no clipboard: fall back to the text list */ }
-          window.open(copied ? gmailComposeUrl(emails, message) : composeWithGuestTable(emails, message, emailTable), '_blank');
-          if (copied) setPasteHint(true);
+          go(copied ? gmailComposeUrl(emails, message) : composeWithGuestTable(emails, message, emailTable));
+          setEmailNote({ kind: copied ? 'paste' : 'text', reason });
         };
         const reach = (channel, audience) => members.filter(([uid, m]) =>
           inAudience(audience, uid, m) && (channel === 'text' ? !!m.phone : !!emailOf(uid, m)));
@@ -5288,13 +5351,31 @@ export function EventDetail() {
         );
       })()}
 
-      {pasteHint && (
-        <div role="status" data-testid="paste-hint" style={{ position: 'fixed', left: '50%', bottom: '1.25rem', transform: 'translateX(-50%)', zIndex: 2000, width: 'min(92vw, 420px)', boxSizing: 'border-box', display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.8rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--color-text)', color: 'var(--color-surface)', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontSize: '0.85rem', lineHeight: 1.4 }}>
-          <span aria-hidden="true">📋</span>
-          <span style={{ flex: 1 }}><strong>The guest table is copied.</strong> In the email, click below your message and paste (Ctrl+V, or ⌘V on a Mac).</span>
-          <button type="button" onClick={() => setPasteHint(false)} aria-label="Dismiss" style={{ border: 'none', background: 'none', color: 'inherit', fontSize: '1.1rem', lineHeight: 1, cursor: 'pointer', padding: 0 }}>×</button>
-        </div>
-      )}
+      {emailNote && (() => {
+        const canConnect = emailNote.reason === 'not_connected' || emailNote.reason === 'needs_compose';
+        const text = {
+          drafted: <><strong>Draft saved{emailNote.account ? ` in ${emailNote.account}` : ''}</strong> with the guest table in it — review it in Gmail and send.</>,
+          paste: <><strong>The guest table is copied.</strong> In the email, click below your message and paste (Ctrl+V, or ⌘V on a Mac).</>,
+          text: <><strong>The guest list is in the email as text.</strong></>,
+          connecting: <>Finish signing in to Gmail in the window that opened, then open the email again.</>,
+          connected: <><strong>Gmail connected{emailNote.account ? ` (${emailNote.account})` : ''}.</strong> Open the email again and the table will already be in it.</>,
+          error: <>{emailNote.message}</>,
+        }[emailNote.kind];
+        return (
+          <div role="status" data-testid="email-note" data-kind={emailNote.kind} style={{ position: 'fixed', left: '50%', bottom: '1.25rem', transform: 'translateX(-50%)', zIndex: 2000, width: 'min(92vw, 440px)', boxSizing: 'border-box', display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.8rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--color-text)', color: 'var(--color-surface)', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontSize: '0.85rem', lineHeight: 1.4 }}>
+            <span aria-hidden="true">{emailNote.kind === 'paste' ? '📋' : '✉'}</span>
+            <span style={{ flex: 1 }}>
+              {text}
+              {canConnect && (emailNote.kind === 'paste' || emailNote.kind === 'text') && (
+                <> <button type="button" data-testid="email-connect-gmail" onClick={connectGmail} style={{ border: 'none', background: 'none', color: 'inherit', font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>
+                  {emailNote.reason === 'needs_compose' ? 'Let Rally write Gmail drafts' : 'Connect Gmail'}
+                </button> so the table goes in by itself next time.</>
+              )}
+            </span>
+            <button type="button" onClick={() => setEmailNote(null)} aria-label="Dismiss" style={{ border: 'none', background: 'none', color: 'inherit', fontSize: '1.1rem', lineHeight: 1, cursor: 'pointer', padding: 0 }}>×</button>
+          </div>
+        );
+      })()}
 
       {/* Edit member modal */}
       {showFinalize && (
