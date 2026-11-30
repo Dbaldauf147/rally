@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { outreachMessage, inviteMessage, gmailComposeUrl, guestTable, withGuestTable, composeWithGuestTable, MAX_TABLE_GUESTS, MAX_COMPOSE_URL, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
+import { outreachMessage, inviteMessage, gmailComposeUrl, guestTable, guestTableHtml, withGuestTable, composeWithGuestTable, MAX_TABLE_GUESTS, MAX_COMPOSE_URL, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
 
 const ctx = {
   title: 'Steak Night', location: 'Keens', finalized: false, dateStr: 'Thursday, December 3, 2026',
@@ -134,5 +134,44 @@ describe('guestTable', () => {
     expect(huge.length).toBeLessThanOrEqual(MAX_COMPOSE_URL);
     expect(body(huge)).toMatch(/…and \d+ more — see the event page/);
     expect(body(huge)).toContain("WHO'S INVITED (60)");
+  });
+});
+
+describe('guestTableHtml', () => {
+  const options = [
+    { weekday: 'Sat', date: 'Jan 2', tally: { yes: 10, maybe: 0, no: 0, assumed: 5 } },
+    { weekday: 'Sun', date: 'Jan 3', tally: { yes: 9, maybe: 1, no: 0, assumed: 0 } },
+  ];
+  const rows = [
+    { name: 'Dan Baldauf', link: { name: 'Joanne Seo', mutual: true }, status: 'going', cells: [{ vote: 'yes', assumed: true }, { vote: 'maybe', assumed: false }] },
+    { name: 'Amanda <Brehove>', status: 'tbd', cells: [{ vote: null }, { vote: null }] },
+  ];
+
+  it('draws the page grid: date headers with their counts, a row per person, solid and dashed marks', () => {
+    const html = guestTableHtml({ rows, options });
+    expect(html).toMatch(/^<table/);
+    expect(html).toContain('Sat</div>');
+    expect(html).toContain('Jan 2');
+    expect(html).toContain('Going 10');
+    expect(html).toContain('5 assumed');
+    expect(html).not.toContain('0 assumed');
+    expect(html).toContain('⇄ Joanne Seo');
+    expect(html).toContain('border:1px dashed #16A34A');      // Dan's assumed yes
+    expect(html).toContain('background:#FEF3C7');              // Dan's own maybe
+    expect(html).toContain('Amanda &lt;Brehove&gt;');          // escaped
+    expect((html.match(/<tr>/g) || []).length).toBe(3);         // header + 2 people
+    expect(html).not.toContain('<style');                       // inline only, for email
+  });
+
+  it('shows where people stand when there are no dates to vote on', () => {
+    const html = guestTableHtml({ rows, options: [] });
+    expect(html).toContain('Status');
+    expect(html).toContain('Going');
+    expect(html).toContain('TBD');
+    expect(html).not.toContain('dashed');
+  });
+
+  it('is empty with nobody to show', () => {
+    expect(guestTableHtml({ rows: [] })).toBe('');
   });
 });
