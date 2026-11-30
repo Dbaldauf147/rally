@@ -1,19 +1,23 @@
 // Following Secret Santa wishlists (see src/lib/wishlistWatch.js).
 //
-//   • GET ?eventId=&me=   — which lists `me` follows on that event:
-//                           { watching: [targetKey], canEmail }.
-//   • POST { eventId, me, target, on } — follow (on: true) or stop following.
-//   • GET (no eventId), Bearer CRON_SECRET — Vercel Cron, daily: email every
-//     follower whose lists changed since they last heard, then remember the
-//     lists as they now stand.
+//   • POST { eventId, me, target, on: true }  — follow. Answers { watching: true, token }:
+//                                               the token is the follow's own secret, kept by
+//                                               the follower's browser, and needed to stop it.
+//   • POST { token, on: false }               — stop the follow that token belongs to.
+//   • GET ?unsubscribe=<token>                — the same, from the link in the email.
+//   • GET (nothing else), Bearer CRON_SECRET  — Vercel Cron, daily: email every follower
+//                                               whose lists changed since they last heard.
 //
-// No sign-in, like the wishlist page itself: a guest is whoever they tapped.
-// What this guards is that only the event's own guests, with an email on the
-// guest list, can follow, and that the follows themselves stay out of the
-// event doc every guest can read (they'd hint at who drew whom). The
+// Nobody can find out who follows whom — not other guests, and not the person
+// being followed. There is deliberately no way to *read* follows: no status
+// call, nothing on the event doc (which every guest can read), and the
 // collection has no client rules, so only this Admin SDK route touches it.
+// Following answers the same whether or not the follow already existed, and
+// stopping one needs its token, not a guest's name, so neither can be used to
+// probe. The page (no sign-in) remembers your own follows in your browser.
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { randomBytes } from 'node:crypto';
 import { WATCH_COLLECTION, watchDocId, snapshotOf, checkWatch, planWatchDigest, wishlistUpdateEmail } from '../src/lib/wishlistWatch.js';
 import { sendOne, mailConfigured } from '../lib/mailer.js';
 
@@ -23,6 +27,20 @@ if (!getApps().length) {
 }
 
 const str = (v, n = 200) => String(v ?? '').slice(0, n);
+const newToken = () => randomBytes(18).toString('base64url');
+const validToken = (t) => /^[A-Za-z0-9_-]{20,64}$/.test(t);
+
+async function stopByToken(db, token) {
+  if (!validToken(token)) return 0;
+  const q = await db.collection(WATCH_COLLECTION).where('token', '==', token).get();
+  for (const d of q.docs) await db.collection(WATCH_COLLECTION).doc(d.id).delete();
+  return q.docs.length;
+}
+
+const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b3d2e;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:1rem;box-sizing:border-box;">
+<div style="max-width:420px;background:#fffaf0;border-radius:16px;padding:2rem;text-align:center;color:#2b2118;">
+<div style="font-size:2rem;">🔕</div><h1 style="font-family:Georgia,serif;color:#7f1d1d;font-size:1.3rem;">${title}</h1><p style="color:#7a6a58;">${body}</p></div></body></html>`;
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -33,47 +51,53 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'Updates aren’t set up on this deployment.' });
   }
 
-  if (req.method === 'GET' && !req.query?.eventId) {
+  if (req.method === 'GET') {
+    if (req.query?.unsubscribe !== undefined) {
+      await stopByToken(db, str(req.query.unsubscribe, 100));
+      // The same page whether or not there was anything to stop.
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(page('Updates stopped', 'You won’t get any more emails about that wishlist. You can follow it again from the wishlist page any time.'));
+    }
     const secret = globalThis.process?.env?.CRON_SECRET;
     if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'Unauthorized' });
     return res.status(200).json(await sweep(db));
   }
 
-  const src = req.method === 'GET' ? req.query : (req.body || {});
+  const src = req.body || {};
+  if (src.on === false) {
+    await stopByToken(db, str(src.token, 100));
+    return res.status(200).json({ watching: false });
+  }
+
   const eventId = str(src.eventId);
   const me = str(src.me);
+  const target = str(src.target);
   if (!eventId || eventId.includes('/')) return res.status(400).json({ error: 'eventId required' });
   const snap = await db.collection('events').doc(eventId).get();
   if (!snap.exists) return res.status(404).json({ error: 'Event not found' });
   const event = snap.data();
-
-  if (req.method === 'GET') {
-    if (!me) return res.status(400).json({ error: 'me required' });
-    const q = await db.collection(WATCH_COLLECTION).where('eventId', '==', eventId).where('watcher', '==', me).get();
-    const canEmail = String(event.members?.[me]?.email || '').includes('@');
-    return res.status(200).json({ watching: q.docs.map((d) => d.data().target), canEmail });
-  }
-
-  const target = str(src.target);
-  const ref = db.collection(WATCH_COLLECTION).doc(watchDocId(eventId, me, target));
-  if (src.on === false) {
-    await ref.delete();
-    return res.status(200).json({ watching: false });
-  }
   if (!mailConfigured()) return res.status(503).json({ error: 'Email isn’t set up on this deployment.' });
   const check = checkWatch(event, me, target);
   if (!check.ok) return res.status(check.status).json({ error: check.error });
-  // Already following: keep what they've already been told, or re-tapping
-  // would swallow today's changes.
+
+  // Already following (another device, or a cleared browser): keep what
+  // they've been told, or re-tapping would swallow today's changes, and hand
+  // back its token so this browser can stop it too.
+  const ref = db.collection(WATCH_COLLECTION).doc(watchDocId(eventId, me, target));
   const existing = await ref.get();
+  let token = existing.exists ? existing.data().token : null;
   if (!existing.exists) {
+    token = newToken();
     await ref.set({
-      eventId, watcher: me, target,
+      eventId, watcher: me, target, token,
       seen: snapshotOf(event.wishlists?.[target]?.items),
       createdAt: FieldValue.serverTimestamp(),
     });
+  } else if (!validToken(token || '')) {
+    token = newToken();
+    await ref.update({ token });
   }
-  return res.status(200).json({ watching: true });
+  return res.status(200).json({ watching: true, token });
 }
 
 // The daily emails. Each follower gets one email covering every list they
@@ -85,6 +109,11 @@ async function sweep(db) {
   const byEvent = new Map();
   for (const d of all.docs) {
     const w = { id: d.id, ...d.data() };
+    // Follows from before tokens existed get one, for their stop link.
+    if (!validToken(w.token || '')) {
+      w.token = newToken();
+      await db.collection(WATCH_COLLECTION).doc(d.id).update({ token: w.token });
+    }
     if (!byEvent.has(w.eventId)) byEvent.set(w.eventId, []);
     byEvent.get(w.eventId).push(w);
   }
@@ -102,7 +131,7 @@ async function sweep(db) {
     for (const m of mail) {
       const { subject, html } = wishlistUpdateEmail({ name: m.name, eventTitle: event.title, eventId, watcher: m.watcher, lists: m.lists });
       const r = await sendOne({ to: m.to, subject, html, fromName: 'Rally' });
-      if (!r.ok) { out.failed.push({ eventId, watcher: m.watcher, error: r.error || 'send failed' }); continue; }
+      if (!r.ok) { out.failed.push({ eventId, error: r.error || 'send failed' }); continue; }
       out.sent += 1;
       const batch = db.batch();
       for (const id of m.watchIds) {
