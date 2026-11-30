@@ -13,7 +13,7 @@ import { kidsWithBirthdayToday, kidBirthdayLine } from '../lib/friendKids';
 import { parentHolidayOn, parentsFor } from '../lib/parentHolidays';
 import { holidayReachOutsOn, holidayTagsOf } from '../lib/holidayReachOut';
 import { loadHolidays } from '../lib/holidayStore';
-import { dueFollowUps, clearFollowUp, followUpWhen } from '../lib/friendProfile';
+import { dueFollowUps, clearFollowUp, setFollowUp, followUpWhen } from '../lib/friendProfile';
 
 const normalizeName = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -691,6 +691,17 @@ export function ReachOutPage() {
   }, [friendsList, decorated, today]);
   const followUpCount = followUpsDue.reduce((n, x) => n + x.items.length, 0);
 
+  // Move a follow-up to another day. A later date takes it off this card until
+  // then; it comes back on that day.
+  async function moveFollowUp(friend, itemId, date) {
+    if (!user || !date) return;
+    try {
+      await updateDoc(doc(db, 'users', user.uid, 'friends', friend.id), { profile: setFollowUp(friend.profile, itemId, date) });
+    } catch (err) {
+      console.error('Could not move the follow-up:', err);
+    }
+  }
+
   // "Done": take the date off that line. The pain itself stays on the friend.
   async function finishFollowUp(friend, itemId) {
     if (!user) return;
@@ -932,8 +943,16 @@ export function ReachOutPage() {
                     <span className={styles.followText}>
                       {it.under && <span className={styles.followUnder}>{it.under} › </span>}
                       {it.text}
-                      <span className={styles.followWhen}> · {it.when}</span>
+                      <span className={styles.followWhen}>{it.when}</span>
                     </span>
+                    <DateField
+                      className={styles.followDate}
+                      value={it.date}
+                      onChange={(e) => moveFollowUp(friend, it.itemId, e.target.value)}
+                      clearable={false}
+                      title="Change the follow-up date"
+                      ariaLabel={`Follow-up date for ${it.text} (${friend.name})`}
+                    />
                     <button
                       className={styles.followDone}
                       onClick={() => finishFollowUp(friend, it.itemId)}
