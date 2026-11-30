@@ -7,16 +7,23 @@
 // following a list is a strong hint about whose name you drew. It lives in
 // `wishlistWatches`, a collection only the server reads and writes, one doc
 // per (event, follower, list):
-//   { eventId, watcher, target, seen: [{ id, text }], createdAt, sentAt? }
+//   { eventId, watcher, target, token, seen: [{ id, text }], createdAt, sentAt? }
+// `token` is the follow's secret: the follower's browser holds it, and the
+// "stop" link in each email carries it. Nothing reads follows back out — not
+// for other guests, and not for the person being followed (api/wishlist-watch.js).
 // `seen` is the list as the follower last heard about it — as it stood when
 // they started following, then as of their last email — so each email holds
 // only what changed since.
 //
 // Pure: no Firebase or DOM imports, so it can be tested.
 import { cleanWishes, wishlistLink, wishlistPeople } from './wishlist.js';
+import { APP_URL } from './pollSeriesEmail.js';
 import { secretSantaEnabled } from './secretSanta.js';
 
 export const WATCH_COLLECTION = 'wishlistWatches';
+
+/** The link in an email that stops one follow. */
+export const unsubscribeLink = (token) => `${APP_URL}/api/wishlist-watch?unsubscribe=${encodeURIComponent(token)}`;
 
 /** The watch doc's id. Deterministic, so following twice is one doc; encoded, so a key holding "/" is safe. */
 export function watchDocId(eventId, watcher, target) {
@@ -87,7 +94,7 @@ export function planWatchDigest(event, watches) {
       entry = { watcher: w.watcher, to: String(check.member.email).trim(), name: nameOf.get(w.watcher) || '', lists: [], watchIds: [], seen: {} };
       byWatcher.set(w.watcher, entry);
     }
-    entry.lists.push({ target: w.target, name: nameOf.get(w.target) || 'Someone', ...changes });
+    entry.lists.push({ target: w.target, name: nameOf.get(w.target) || 'Someone', token: w.token || '', ...changes });
     entry.watchIds.push(w.id);
     entry.seen[w.id] = snapshotOf(items);
   }
@@ -125,6 +132,7 @@ export function wishlistUpdateEmail({ name, eventTitle, eventId, watcher, lists 
         <ul style="margin:0;padding-left:1.2rem;color:#6b7280;">
           ${l.removed.map((w) => `<li style="margin:0 0 0.2rem;text-decoration:line-through;">${escapeHtml(w.text)}</li>`).join('')}
         </ul>` : ''}
+        ${l.token ? `<div style="margin-top:0.6rem;font-size:0.75rem;"><a href="${escapeHtml(unsubscribeLink(l.token))}" style="color:#9ca3af;">Stop updates about ${escapeHtml(l.name)}</a></div>` : ''}
       </div>`;
 
   const html = `
@@ -136,7 +144,7 @@ export function wishlistUpdateEmail({ name, eventTitle, eventId, watcher, lists 
       <div style="text-align:center;margin:1.25rem 0;">
         <a href="${escapeHtml(link)}" style="display:inline-block;background:#166534;color:#fff;padding:0.7rem 1.5rem;border-radius:8px;text-decoration:none;font-weight:700;">Open the wishlists</a>
       </div>
-      <p style="color:#9ca3af;font-size:0.75rem;margin-top:2rem;">You asked for updates to ${lists.length === 1 ? 'this list' : 'these lists'}. To stop, open the person’s present on the wishlist page and tap “Stop updates”. Keep it a secret — don’t forward this email.</p>
+      <p style="color:#9ca3af;font-size:0.75rem;margin-top:2rem;">You asked for updates to ${lists.length === 1 ? 'this list' : 'these lists'}. Only you can see that — nobody else is ever told who follows a list, including its owner. Keep it that way: don’t forward this email.</p>
     </div>`;
   return { subject, html };
 }

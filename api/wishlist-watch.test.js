@@ -45,6 +45,19 @@ vi.mock('../lib/mailer.js', () => ({
 
 const { default: handler } = await import('./wishlist-watch.js');
 
+function callHtml(q) {
+  return new Promise((resolve) => {
+    const res = {
+      code: 200,
+      setHeader() {},
+      status(c) { this.code = c; return this; },
+      send(html) { resolve({ status: this.code, html }); return this; },
+      json(d) { resolve({ status: this.code, body: d }); return this; },
+    };
+    handler({ method: 'GET', query: q, headers: {} }, res);
+  });
+}
+
 function call({ method = 'GET', query: q = {}, body, headers = {} }) {
   return new Promise((resolve) => {
     const res = {
@@ -77,20 +90,53 @@ beforeEach(() => {
 
 const cron = () => call({ headers: { authorization: 'Bearer shh' } });
 
+const follow = (me, target) => call({ method: 'POST', body: { eventId: 'ev1', me, target, on: true } });
+const watchDocs = () => [...store.entries()].filter(([k]) => k.startsWith('wishlistWatches/')).map(([, d]) => d);
+
 describe('following', () => {
-  it('follows, reports it, and stops', async () => {
-    expect((await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } })).body).toEqual({ watching: true });
-    expect((await call({ query: { eventId: 'ev1', me: 'amy' } })).body).toEqual({ watching: ['ben'], canEmail: true });
-    expect((await call({ query: { eventId: 'ev1', me: 'cat' } })).body).toEqual({ watching: [], canEmail: false });
+  it('follows, hands back a token, and stops only with that token', async () => {
+    const r = await follow('amy', 'ben');
+    expect(r.body.watching).toBe(true);
+    expect(r.body.token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
     // The follows stay off the event doc every guest can read.
     expect(store.get('events/ev1')).toEqual(event());
 
+    // A guest's name is no use for stopping someone's follow.
     await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: false } });
-    expect((await call({ query: { eventId: 'ev1', me: 'amy' } })).body.watching).toEqual([]);
+    expect(watchDocs()).toHaveLength(1);
+    await call({ method: 'POST', body: { token: 'x'.repeat(24), on: false } });
+    expect(watchDocs()).toHaveLength(1);
+
+    await call({ method: 'POST', body: { token: r.body.token, on: false } });
+    expect(watchDocs()).toHaveLength(0);
+  });
+
+  it('answers the same whether or not the follow already existed', async () => {
+    const a = await follow('amy', 'ben');
+    const b = await follow('amy', 'ben');
+    expect(b).toEqual(a);
+    expect(watchDocs()).toHaveLength(1);
+  });
+
+  it('has no way to read who follows whom', async () => {
+    await follow('amy', 'ben');
+    for (const q of [{ eventId: 'ev1', me: 'amy' }, { eventId: 'ev1', me: 'ben' }, { eventId: 'ev1', target: 'ben' }, { eventId: 'ev1' }]) {
+      const r = await call({ query: q });
+      expect(r.status).toBe(401);
+      expect(JSON.stringify(r.body)).not.toMatch(/amy|ben/);
+    }
+  });
+
+  it('stops from the email link, showing the same page either way', async () => {
+    const { body } = await follow('amy', 'ben');
+    const page = await callHtml({ unsubscribe: body.token });
+    expect(page.status).toBe(200);
+    expect(watchDocs()).toHaveLength(0);
+    expect(await callHtml({ unsubscribe: 'nonsense' })).toEqual(page);
   });
 
   it('refuses a guest with no email, and an unknown event', async () => {
-    const r = await call({ method: 'POST', body: { eventId: 'ev1', me: 'cat', target: 'ben', on: true } });
+    const r = await follow('cat', 'ben');
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/email/);
     expect((await call({ method: 'POST', body: { eventId: 'nope', me: 'amy', target: 'ben', on: true } })).status).toBe(404);
@@ -103,7 +149,7 @@ describe('following', () => {
 
 describe('the daily sweep', () => {
   it('emails only what changed since following, once', async () => {
-    await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } });
+    await follow('amy', 'ben');
     expect((await cron()).body).toMatchObject({ sent: 0 });
 
     const ev = event();
@@ -114,6 +160,8 @@ describe('the daily sweep', () => {
     expect(sent[0].to).toBe('amy@example.com');
     expect(sent[0].html).toContain('A scarf');
     expect(sent[0].html).toContain('Socks'); // taken off
+    // Its stop link carries the follow's token, and nothing names other followers.
+    expect(sent[0].html).toContain(`/api/wishlist-watch?unsubscribe=${watchDocs()[0].token}`);
 
     expect((await cron()).body).toMatchObject({ sent: 0 });
     expect(sent).toHaveLength(1);

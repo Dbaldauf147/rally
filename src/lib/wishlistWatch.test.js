@@ -85,13 +85,14 @@ describe('planWatchDigest', () => {
 
 describe('wishlistUpdateEmail', () => {
   it('lists the changes, escaped, with a link back as the follower', () => {
-    const { mail } = planWatchDigest(event(), [{ id: 'w1', watcher: 'amy', target: 'ben', seen: [{ id: 'gone', text: 'Old & tired' }] }]);
+    const { mail } = planWatchDigest(event(), [{ id: 'w1', watcher: 'amy', target: 'ben', token: 'tok_abc', seen: [{ id: 'gone', text: 'Old & tired' }] }]);
     const { subject, html } = wishlistUpdateEmail({ ...mail[0], eventTitle: 'Family Christmas', eventId: 'ev1' });
     expect(subject).toBe("🎁 Ben's wishlist changed — Family Christmas");
     expect(html).toContain('A &lt;b&gt;book&lt;/b&gt;');
     expect(html).not.toContain('<b>book</b>');
     expect(html).toContain('Old &amp; tired');
     expect(html).toContain('/wishlist/ev1?me=amy');
+    expect(html).toContain('/api/wishlist-watch?unsubscribe=tok_abc');
   });
 
   it('counts the lists in the subject when there are several', () => {
