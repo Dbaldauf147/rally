@@ -1,0 +1,140 @@
+// api/wishlist-watch.js against an in-memory Firestore: following, the status
+// read, and the daily sweep that emails what changed and moves `seen` on.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const store = new Map(); // 'collection/id' -> data
+const sent = [];
+let sendResult = { ok: true };
+
+function docRef(col, id) {
+  const key = `${col}/${id}`;
+  return {
+    id,
+    get: async () => ({ id, exists: store.has(key), data: () => store.get(key) }),
+    set: async (d) => { store.set(key, { ...d }); },
+    update: async (d) => { store.set(key, { ...store.get(key), ...d }); },
+    delete: async () => { store.delete(key); },
+  };
+}
+function query(col, filters = []) {
+  return {
+    where: (f, _op, v) => query(col, [...filters, [f, v]]),
+    get: async () => {
+      const docs = [...store.entries()]
+        .filter(([k]) => k.startsWith(`${col}/`))
+        .map(([k, d]) => ({ id: k.slice(col.length + 1), data: () => d }))
+        .filter((d) => filters.every(([f, v]) => d.data()[f] === v));
+      return { docs };
+    },
+  };
+}
+const db = {
+  collection: (col) => ({ doc: (id) => docRef(col, id), ...query(col) }),
+  batch: () => {
+    const ops = [];
+    return { update: (ref, d) => ops.push(() => ref.update(d)), commit: async () => { for (const op of ops) await op(); } };
+  },
+};
+
+vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db, FieldValue: { serverTimestamp: () => 'now' } }));
+vi.mock('../lib/mailer.js', () => ({
+  mailConfigured: () => true,
+  sendOne: async (m) => { sent.push(m); return sendResult; },
+}));
+
+const { default: handler } = await import('./wishlist-watch.js');
+
+function call({ method = 'GET', query: q = {}, body, headers = {} }) {
+  return new Promise((resolve) => {
+    const res = {
+      code: 200,
+      status(c) { this.code = c; return this; },
+      json(d) { resolve({ status: this.code, body: d }); return this; },
+    };
+    handler({ method, query: q, body, headers }, res);
+  });
+}
+
+const event = () => ({
+  title: 'Family Christmas',
+  secretSanta: { enabled: true },
+  members: {
+    amy: { name: 'Amy Smith', email: 'amy@example.com' },
+    ben: { name: 'Ben Jones', email: 'ben@example.com' },
+    cat: { name: 'Cat Lee' },
+  },
+  wishlists: { ben: { items: [{ id: 'b1', text: 'Socks' }] } },
+});
+
+beforeEach(() => {
+  store.clear();
+  sent.length = 0;
+  sendResult = { ok: true };
+  store.set('events/ev1', event());
+  globalThis.process.env.CRON_SECRET = 'shh';
+});
+
+const cron = () => call({ headers: { authorization: 'Bearer shh' } });
+
+describe('following', () => {
+  it('follows, reports it, and stops', async () => {
+    expect((await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } })).body).toEqual({ watching: true });
+    expect((await call({ query: { eventId: 'ev1', me: 'amy' } })).body).toEqual({ watching: ['ben'], canEmail: true });
+    expect((await call({ query: { eventId: 'ev1', me: 'cat' } })).body).toEqual({ watching: [], canEmail: false });
+    // The follows stay off the event doc every guest can read.
+    expect(store.get('events/ev1')).toEqual(event());
+
+    await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: false } });
+    expect((await call({ query: { eventId: 'ev1', me: 'amy' } })).body.watching).toEqual([]);
+  });
+
+  it('refuses a guest with no email, and an unknown event', async () => {
+    const r = await call({ method: 'POST', body: { eventId: 'ev1', me: 'cat', target: 'ben', on: true } });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/email/);
+    expect((await call({ method: 'POST', body: { eventId: 'nope', me: 'amy', target: 'ben', on: true } })).status).toBe(404);
+  });
+
+  it('keeps the sweep behind the cron secret', async () => {
+    expect((await call({ headers: { authorization: 'Bearer wrong' } })).status).toBe(401);
+  });
+});
+
+describe('the daily sweep', () => {
+  it('emails only what changed since following, once', async () => {
+    await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } });
+    expect((await cron()).body).toMatchObject({ sent: 0 });
+
+    const ev = event();
+    ev.wishlists.ben.items = [{ id: 'b2', text: 'A scarf' }];
+    store.set('events/ev1', ev);
+    expect((await cron()).body).toMatchObject({ sent: 1, failed: [] });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('amy@example.com');
+    expect(sent[0].html).toContain('A scarf');
+    expect(sent[0].html).toContain('Socks'); // taken off
+
+    expect((await cron()).body).toMatchObject({ sent: 0 });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps the changes for tomorrow when the email fails', async () => {
+    await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } });
+    const ev = event();
+    ev.wishlists.ben.items.push({ id: 'b2', text: 'A scarf' });
+    store.set('events/ev1', ev);
+    sendResult = { ok: false, error: 'boom' };
+    expect((await cron()).body.failed).toHaveLength(1);
+    sendResult = { ok: true };
+    expect((await cron()).body.sent).toBe(1);
+    expect(sent[1].html).toContain('A scarf');
+  });
+
+  it('drops follows on an event that is gone', async () => {
+    await call({ method: 'POST', body: { eventId: 'ev1', me: 'amy', target: 'ben', on: true } });
+    store.delete('events/ev1');
+    expect((await cron()).body).toMatchObject({ dropped: 1 });
+    expect([...store.keys()].some((k) => k.startsWith('wishlistWatches/'))).toBe(false);
+  });
+});

@@ -71,6 +71,86 @@ function WishItems({ wishes, onRemove, busy }) {
   );
 }
 
+// Following someone's list (lib/wishlistWatch.js): which lists this guest
+// follows, from the server — the follows aren't on the event doc, where every
+// guest could read them. `ready` stays false where the route can't be reached
+// (a local dev server), and the button is then left off.
+function useWishlistWatch(eventId, meKey) {
+  const [state, setState] = useState({ ready: false, watching: new Set(), canEmail: false });
+  const [busyKey, setBusyKey] = useState(null);
+  const [error, setError] = useState(null); // { key, message }
+
+  useEffect(() => {
+    setState({ ready: false, watching: new Set(), canEmail: false });
+    setError(null);
+    if (!meKey) return undefined;
+    let live = true;
+    fetch(`/api/wishlist-watch?eventId=${encodeURIComponent(eventId)}&me=${encodeURIComponent(meKey)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d) => {
+        if (live && Array.isArray(d?.watching)) setState({ ready: true, watching: new Set(d.watching), canEmail: !!d.canEmail });
+      })
+      .catch(() => { /* no route here: no button */ });
+    return () => { live = false; };
+  }, [eventId, meKey]);
+
+  async function setWatching(target, on) {
+    if (busyKey) return;
+    setBusyKey(target);
+    setError(null);
+    try {
+      const r = await fetch('/api/wishlist-watch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId, me: meKey, target, on }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      setState((prev) => {
+        const watching = new Set(prev.watching);
+        if (on) watching.add(target); else watching.delete(target);
+        return { ...prev, watching };
+      });
+    } catch (err) {
+      setError({ key: target, message: err.message || 'That didn’t work — try again.' });
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return { ...state, busyKey, error, setWatching };
+}
+
+function WatchToggle({ person, watch }) {
+  const first = person.name.split(/\s+/)[0];
+  const on = watch.watching.has(person.key);
+  const busy = watch.busyKey === person.key;
+  const error = watch.error?.key === person.key ? watch.error.message : null;
+  if (!watch.canEmail && !on) {
+    return <p className={styles.watchNote} data-testid={`watch-noemail-${person.key}`}>🔔 To get emailed when {first}’s list changes, ask the organizer to add your email to the guest list.</p>;
+  }
+  return (
+    <div className={styles.watchRow}>
+      <button
+        type="button"
+        className={`${styles.watchBtn} ${on ? styles.watchOn : ''}`}
+        disabled={busy}
+        aria-pressed={on}
+        onClick={() => watch.setWatching(person.key, !on)}
+        data-testid={`watch-${person.key}`}
+      >
+        {on ? '🔔 Following' : '🔔 Get updates'}
+      </button>
+      <span className={styles.watchNote}>
+        {on
+          ? <>We’ll email you once a day when {first} changes this list · <button type="button" className={styles.linkBtn} disabled={busy} onClick={() => watch.setWatching(person.key, false)} data-testid={`unwatch-${person.key}`}>Stop updates</button></>
+          : <>Get an email when {first} adds or removes something.</>}
+      </span>
+      {error && <p role="status" className={`${styles.status} ${styles.statusError}`} data-testid={`watch-error-${person.key}`}>{error}</p>}
+    </div>
+  );
+}
+
 function linkLabel(link) {
   try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'Link'; }
 }
@@ -171,6 +251,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
     : whoAmI(people, [linkedMe, remembered(eventId), user?.uid, memberKeyByEmail(event, user?.email)]);
   const me = people.find((p) => p.key === meKey) || null;
   const others = people.filter((p) => p.key !== meKey);
+  const watch = useWishlistWatch(eventId, meKey);
 
   function pick(key) {
     setChosen(key);
@@ -317,6 +398,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
                     <h3 className={styles.openedName}>{p.name}’s wishlist</h3>
                     <button type="button" className={styles.linkBtn} onClick={() => toggle(p.key)} aria-expanded="true" data-testid={`rewrap-${p.key}`}>Wrap it back up</button>
                   </div>
+                  {me && watch.ready && <WatchToggle person={p} watch={watch} />}
                   {p.wishes.length === 0
                     ? <p className={styles.openedEmpty}>Nothing in here yet — {p.name.split(/\s+/)[0]} hasn’t written a list.</p>
                     : <WishItems wishes={p.wishes} />}

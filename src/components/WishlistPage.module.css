@@ -402,6 +402,39 @@
   color: var(--berry-deep);
   overflow-wrap: anywhere;
 }
+/* Following one list: emailed when it changes (lib/wishlistWatch.js). */
+.watchRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  margin: 0 0 0.6rem;
+}
+.watchBtn {
+  flex: none;
+  padding: 0.3rem 0.8rem;
+  border: 1.5px solid var(--pine);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--pine);
+  cursor: pointer;
+}
+.watchBtn:hover:not(:disabled),
+.watchBtn:focus-visible { background: rgba(11, 61, 46, 0.08); }
+.watchBtn.watchOn { background: var(--pine); color: var(--cream); }
+.watchBtn:disabled { opacity: 0.6; cursor: default; }
+.watchNote {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.watchRow .watchNote { margin: 0; }
+.watchRow .status { flex-basis: 100%; margin: 0; }
 .opened .wishes { margin-bottom: 0.25rem; }
 .opened .wish:last-child { border-bottom: none; }
 .openedEmpty {
