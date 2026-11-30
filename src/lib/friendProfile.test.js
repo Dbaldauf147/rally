@@ -3,7 +3,7 @@ import {
   normalizeItems, profileForEditing, profileForSaving, hasProfile,
   insertItem, indentItem, outdentItem, removeItem, moveItem,
   parseOutline, mergeParsed, DEFAULT_SECTIONS, lineHint,
-  setItemFollowUp, offersFollowUp, followUpsOf, dueFollowUps, clearFollowUp, followUpWhen,
+  setItemFollowUp, offersFollowUp, followUpsOf, dueFollowUps, clearFollowUp, setFollowUp, followUpWhen,
   setItemDepth, maxDepthAt, previewOf,
 } from './friendProfile';
 
@@ -174,6 +174,16 @@ describe('follow-up dates on Pains', () => {
     expect(after[1]).toEqual(stored[1]);
     expect(dueFollowUps([{ id: '1', name: 'Zed', profile: after }], '2026-11-16')).toEqual([]);
     expect(clearFollowUp(undefined, 'c')).toEqual([]);
+  });
+
+  it('moves one to another day without touching anything else', () => {
+    const stored = [{ id: 'p', title: 'Pains', items: back, extra: 1 }, { id: 'l', title: 'Likes', items: [{ id: 'c', text: 'Sauna', depth: 0 }] }];
+    const after = setFollowUp(stored, 'c', '2026-12-05');
+    expect(after[0].items).toEqual([back[0], back[1], { ...back[2], followUp: '2026-12-05' }]);
+    expect(after[0].extra).toBe(1);
+    expect(after[1]).toEqual(stored[1]);
+    expect(dueFollowUps([{ id: '1', name: 'Zed', profile: after }], '2026-11-19')).toEqual([]);
+    expect(setFollowUp(stored, 'c', '')).toEqual(clearFollowUp(stored, 'c'));
   });
 
   it('says when it came due', () => {

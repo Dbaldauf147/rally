@@ -285,6 +285,19 @@ export function clearFollowUp(profile, itemId) {
   }));
 }
 
+/* The profile with one line's follow-up moved to another day — snoozing it
+   from the Reach Out page. Same rules as clearFollowUp: only that line's date
+   changes, and an empty date means done. */
+export function setFollowUp(profile, itemId, date) {
+  if (!date) return clearFollowUp(profile, itemId);
+  return (Array.isArray(profile) ? profile : []).map((s) => ({
+    ...s,
+    items: (Array.isArray(s?.items) ? s.items : []).map((item) => (
+      item?.id === itemId && 'followUp' in item ? { ...item, followUp: date } : item
+    )),
+  }));
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // "today", or "since Nov 12" for one that has been waiting ("since Nov 12,
