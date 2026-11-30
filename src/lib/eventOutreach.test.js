@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { outreachMessage, inviteMessage, gmailComposeUrl, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
+import { outreachMessage, inviteMessage, gmailComposeUrl, guestTable, withGuestTable, composeWithGuestTable, MAX_TABLE_GUESTS, MAX_COMPOSE_URL, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
 
 const ctx = {
   title: 'Steak Night', location: 'Keens', finalized: false, dateStr: 'Thursday, December 3, 2026',
@@ -64,5 +64,75 @@ describe('inviteMessage', () => {
     const m = inviteMessage({ ...base, dateStr: '', fromName: '' });
     expect(m.subject).toBe('Someone invited you to: Steak Night');
     expect(m.body).toBe("You're invited to Steak Night!\n\nView event & RSVP: https://x/invite/abc");
+  });
+});
+
+describe('guestTable', () => {
+  const options = [{ id: 'a', label: 'Sat Dec 6' }, { id: 'b', label: 'Sat Dec 13' }];
+  const guests = [
+    { name: 'Zoe', status: 'tbd', votes: {} },
+    { name: 'Amy', status: 'going', votes: { a: 'yes', b: 'no' } },
+    { name: 'Ben', status: 'notgoing', votes: { a: 'no', b: 'no' } },
+    { name: 'Cat', status: 'maybe', votes: { a: 'maybe' } },
+    { name: '  ', status: 'going' },
+  ];
+
+  it('lists everyone by where they stand, with each date and how they voted', () => {
+    expect(guestTable({ guests, options })).toBe([
+      "WHO'S INVITED (4) — 1 going · 1 maybe · 1 tbd · 1 not going",
+      '',
+      "DATES (✅ works · 🤔 maybe · ❌ can't)",
+      'Sat Dec 6: 1 ✅  1 🤔  1 ❌',
+      'Sat Dec 13: 2 ❌',
+      '',
+      'Amy — Going',
+      '    Sat Dec 6 ✅   Sat Dec 13 ❌',
+      'Cat — Maybe',
+      '    Sat Dec 6 🤔   Sat Dec 13 –',
+      'Zoe — TBD',
+      '    hasn’t voted yet',
+      'Ben — Not going',
+      '    Sat Dec 6 ❌   Sat Dec 13 ❌',
+    ].join('\n'));
+  });
+
+  it('leaves the dates out once the date is set', () => {
+    const t = guestTable({ guests, options: [] });
+    expect(t).not.toContain('DATES');
+    expect(t).not.toContain('voted');
+    expect(t.split('\n').slice(2)).toEqual(['Amy — Going', 'Cat — Maybe', 'Zoe — TBD', 'Ben — Not going']);
+  });
+
+  it('is empty with nobody to list, and caps a huge list', () => {
+    expect(guestTable({ guests: [] })).toBe('');
+    const many = Array.from({ length: MAX_TABLE_GUESTS + 5 }, (_, i) => ({ name: `G${String(i).padStart(3, '0')}`, status: 'tbd' }));
+    expect(guestTable({ guests: many })).toContain('…and 5 more — see the event page');
+  });
+
+  it('goes under the message, and keeps the compose link a sane length', () => {
+    const m = withGuestTable({ subject: 'S', body: 'Hi' }, 'TABLE');
+    expect(m).toEqual({ subject: 'S', body: 'Hi\n\n——————————\nTABLE' });
+    expect(withGuestTable({ subject: 'S', body: 'Hi' }, '')).toEqual({ subject: 'S', body: 'Hi' });
+  });
+
+  it('fits a big event into the compose link, dropping detail before people, and never the tallies', () => {
+    const opts = Array.from({ length: 8 }, (_, i) => ({ id: `o${i}`, label: `Sat Dec ${i + 6}` }));
+    const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: `Guest Number ${i}`, status: 'going', votes: Object.fromEntries(opts.map((o) => [o.id, 'yes'])) }));
+    const msg = { subject: 'S', body: 'Hi' };
+    const body = (url) => decodeURIComponent(new URL(url).searchParams.get('body'));
+
+    const small = composeWithGuestTable(['a@b.com'], msg, { guests: mk(5), options: opts });
+    expect(body(small)).toContain('Sat Dec 6 ✅');
+
+    const mid = composeWithGuestTable(['a@b.com'], msg, { guests: mk(40), options: opts });
+    expect(mid.length).toBeLessThanOrEqual(MAX_COMPOSE_URL);
+    expect(body(mid)).toContain('Guest Number 39');
+    expect(body(mid)).not.toContain('Sat Dec 6 ✅');
+    expect(body(mid)).toContain('Sat Dec 13: 40 ✅');
+
+    const huge = composeWithGuestTable(['a@b.com'], msg, { guests: mk(60).map((g) => ({ ...g, name: g.name.repeat(10) })), options: opts });
+    expect(huge.length).toBeLessThanOrEqual(MAX_COMPOSE_URL);
+    expect(body(huge)).toMatch(/…and \d+ more — see the event page/);
+    expect(body(huge)).toContain("WHO'S INVITED (60)");
   });
 });
