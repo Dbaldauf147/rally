@@ -16,6 +16,7 @@
     { "path": "/api/people-backup", "schedule": "40 9 * * *" },
     { "path": "/api/pto-summary", "schedule": "0 12 1 11 *" },
     { "path": "/api/pto-summary", "schedule": "0 13 1 11 *" },
-    { "path": "/api/kismet-push", "schedule": "37 10 * * *" }
+    { "path": "/api/kismet-push", "schedule": "37 10 * * *" },
+    { "path": "/api/wishlist-watch", "schedule": "0 23 * * *" }
   ]
 }
