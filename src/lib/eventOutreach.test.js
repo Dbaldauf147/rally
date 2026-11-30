@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { outreachMessage, inviteMessage, gmailComposeUrl, guestTable, guestTableHtml, withGuestTable, composeWithGuestTable, MAX_TABLE_GUESTS, MAX_COMPOSE_URL, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
+import { outreachMessage, inviteMessage, gmailComposeUrl, guestTable, guestTableHtml, emailHtml, withGuestTable, composeWithGuestTable, MAX_TABLE_GUESTS, MAX_COMPOSE_URL, AUDIENCES, KINDS, CHANNELS } from './eventOutreach';
 
 const ctx = {
   title: 'Steak Night', location: 'Keens', finalized: false, dateStr: 'Thursday, December 3, 2026',
@@ -173,5 +173,16 @@ describe('guestTableHtml', () => {
 
   it('is empty with nobody to show', () => {
     expect(guestTableHtml({ rows: [] })).toBe('');
+  });
+});
+
+describe('emailHtml', () => {
+  it('keeps the message as written, with working links, and the table under it', () => {
+    const html = emailHtml("You're invited <3\n\nVote here: https://x.app/poll/1?name=Friend", '<table></table>');
+    expect(html).toContain('You&#39;re invited &lt;3'.replace('&#39;', "'"));
+    expect(html).toContain('<a href="https://x.app/poll/1?name=Friend">https://x.app/poll/1?name=Friend</a>');
+    expect(html).toContain('<br>');
+    expect(html.endsWith('<table></table>')).toBe(true);
+    expect(emailHtml('Hi')).not.toContain('<table');
   });
 });
