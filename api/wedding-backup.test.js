@@ -16,6 +16,7 @@ const docRef = (path) => ({
     } else docs.set(path, { ...data });
   },
   delete: async () => { docs.delete(path); },
+  collection: (name) => db.collection(`${path}/${name}`),
 });
 const db = {
   doc: docRef,
@@ -43,7 +44,7 @@ const call = async (body, { token = 'good', method = 'POST', auth } = {}) => {
   return res;
 };
 const guests = (n, tag = 'g') => Array.from({ length: n }, (_, i) => ({ id: `${tag}${i}`, firstName: `${tag}${i}` }));
-const backups = () => [...docs.entries()].filter(([k]) => k.startsWith('weddingBackups/u1/snapshots/')).map(([k, v]) => ({ id: k.split('/').pop(), ...v }));
+const backups = () => [...docs.entries()].filter(([k]) => k.startsWith('weddingBackups/u1/snapshots/') && k.split('/').length === 4).map(([k, v]) => ({ id: k.split('/').pop(), ...v }));
 
 beforeEach(() => { docs.clear(); nextId = 0; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-26T15:00:00Z')); });
 afterEach(() => { vi.useRealTimers(); delete process.env.CRON_SECRET; });
@@ -91,7 +92,77 @@ describe('/api/wedding-backup', () => {
     expect(backups()[0].main).toEqual(guests(4));
 
     const listed = await call({ action: 'list' });
-    expect(listed.body.backups).toEqual([{ id: first.body.backup.id, at: Date.now(), reason: 'open', mainCount: 4, v2Count: 2 }]);
+    expect(listed.body.backups).toEqual([{ id: first.body.backup.id, at: Date.now(), reason: 'open', mainCount: 4, v2Count: 2, parts: ['weddingGroups'], venueCount: 0 }]);
+  });
+
+  it('keeps the rest of the wedding too, and puts it back — undoably — without touching the guests', async () => {
+    const wedding = {
+      weddingContacts: guests(3), weddingContactsV2: [], weddingGuestStore: 'array',
+      weddingVenues: [{ id: 'v1', name: 'Harbor Hall' }], weddingChecklist: { done: { a: true } },
+      weddingBudgetPlan: { contributors: [{ id: 'c1', amount: 500 }] }, weddingGroups: ['Family'],
+      weddingGmail: { email: 'me@x.com' }, reachOuts: [{ id: 'r' }],
+    };
+    docs.set('users/u1', wedding);
+    const { backup } = (await call({ action: 'snapshot' })).body;
+    expect(backup.parts).toEqual(['weddingBudgetPlan', 'weddingChecklist', 'weddingGroups', 'weddingVenues']);
+    expect(backup.venueCount).toBe(1);
+    const stored = backups()[0];
+    expect(stored.rest.weddingGmail).toBeUndefined(); // personal, not the wedding's
+    expect(stored.rest.reachOuts).toBeUndefined();
+    expect(stored.rest.weddingContacts).toBeUndefined(); // the guests travel as main/v2
+
+    // A change to venues alone is a new restore point.
+    vi.setSystemTime(new Date('2026-11-26T17:00:00Z'));
+    docs.set('users/u1', { ...docs.get('users/u1'), weddingVenues: [], weddingChecklist: { done: {} }, weddingCalendar: { events: [{ id: 'e' }] } });
+    expect((await call({ action: 'snapshot' })).body.saved).toBe(true);
+
+    vi.setSystemTime(new Date('2026-11-26T17:05:00Z'));
+    const res = await call({ action: 'restoreRest', id: backup.id });
+    expect(res.body.restored.sort()).toEqual(['weddingBudgetPlan', 'weddingChecklist', 'weddingGroups', 'weddingVenues']);
+    const now = docs.get('users/u1');
+    expect(now.weddingVenues).toEqual([{ id: 'v1', name: 'Harbor Hall' }]);
+    expect(now.weddingChecklist).toEqual({ done: { a: true } });
+    expect(now.weddingContacts).toEqual(guests(3));
+    expect(now.weddingCalendar).toEqual({ events: [{ id: 'e' }] }); // added since: left alone
+    expect(now.reachOuts).toEqual([{ id: 'r' }]);
+    // What it replaced is still a restore point (here the 17:00 one already
+    // held it, so no second copy), so the restore can be undone.
+    expect(backups().some((x) => JSON.stringify(x.rest?.weddingVenues) === '[]' && x.rest?.weddingCalendar)).toBe(true);
+  });
+
+  it('downloads the wedding now, or any restore point, as one file', async () => {
+    docs.set('users/u1', { weddingContacts: guests(2), weddingVenues: [{ id: 'v1' }], weddingGmail: { email: 'x' } });
+    const now = await call({ action: 'download' });
+    expect(now.body.filename).toBe('wedding-backup-2026-11-26.json');
+    const file = JSON.parse(now.body.json);
+    expect(file).toMatchObject({ kind: 'rally-wedding-backup', version: 1, reason: 'download' });
+    expect(file.wedding).toEqual({ weddingContacts: guests(2), weddingContactsV2: [], weddingVenues: [{ id: 'v1' }] });
+    const { backup } = (await call({ action: 'snapshot' })).body;
+    const old = JSON.parse((await call({ action: 'download', id: backup.id })).body.json);
+    expect(old.wedding.weddingVenues).toEqual([{ id: 'v1' }]);
+    expect((await call({ action: 'download', id: 'gone' })).code).toBe(404);
+  });
+
+  it('a wedding too big for one document keeps its rest alongside, and still restores', async () => {
+    const big = Array.from({ length: 3000 }, (_, i) => ({ id: `v${i}`, notes: 'x'.repeat(300) }));
+    docs.set('users/u1', { weddingContacts: guests(2), weddingVenues: big });
+    const { backup } = (await call({ action: 'snapshot' })).body;
+    const head = backups()[0];
+    expect(head.restIn).toBe('part');
+    expect(head.rest).toBeUndefined();
+    expect(docs.get(`weddingBackups/u1/snapshots/${backup.id}/parts/rest`).rest.weddingVenues).toHaveLength(3000);
+    docs.set('users/u1', { ...docs.get('users/u1'), weddingVenues: [] });
+    vi.setSystemTime(new Date('2026-11-26T16:00:00Z'));
+    await call({ action: 'restoreRest', id: backup.id });
+    expect(docs.get('users/u1').weddingVenues).toHaveLength(3000);
+  });
+
+  it('an old restore point with only guests says so instead of restoring nothing', async () => {
+    docs.set('weddingBackups/u1/snapshots/old', { at: 1, main: guests(2), v2: [], mainCount: 2 });
+    docs.set('users/u1', { weddingContacts: guests(2) });
+    const res = await call({ action: 'restoreRest', id: 'old' });
+    expect(res.code).toBe(400);
+    expect(res.body.error).toMatch(/only has the guest list/);
   });
 
   it('restores a wiped list, keeps what it replaced, and leaves the rest of the document alone', async () => {
