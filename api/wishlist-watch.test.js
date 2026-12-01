@@ -186,3 +186,64 @@ describe('the daily sweep', () => {
     expect([...store.keys()].some((k) => k.startsWith('wishlistWatches/'))).toBe(false);
   });
 });
+
+describe('emailing as soon as a gift is added', () => {
+  const notify = (target = 'ben') => call({ method: 'POST', body: { eventId: 'ev1', target, notify: true } });
+  const addToBen = (...items) => {
+    const ev = event();
+    ev.wishlists.ben.items.push(...items);
+    store.set('events/ev1', ev);
+  };
+
+  it('emails followers right away, once, and the daily sweep has nothing left', async () => {
+    await follow('amy', 'ben');
+    addToBen({ id: 'b2', text: 'A scarf' });
+    expect((await notify()).body).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('amy@example.com');
+    expect(sent[0].html).toContain('A scarf');
+    expect(sent[0].html).toContain('just changed');
+
+    expect((await notify()).body).toEqual({ ok: true });
+    expect((await cron()).body).toMatchObject({ sent: 0 });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('answers the same with no followers, and sends nothing', async () => {
+    addToBen({ id: 'b2', text: 'A scarf' });
+    expect((await notify()).body).toEqual({ ok: true });
+    expect((await notify('nobody')).body).toEqual({ ok: true });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('leaves removals alone for the daily email', async () => {
+    await follow('amy', 'ben');
+    const ev = event();
+    ev.wishlists.ben.items = [];
+    store.set('events/ev1', ev);
+    await notify();
+    expect(sent).toHaveLength(0);
+    expect((await cron()).body).toMatchObject({ sent: 1 });
+  });
+
+  it('holds a second add inside the cooldown for the next email', async () => {
+    await follow('amy', 'ben');
+    addToBen({ id: 'b2', text: 'A scarf' });
+    await notify();
+    addToBen({ id: 'b2', text: 'A scarf' }, { id: 'b3', text: 'Gloves' });
+    await notify();
+    expect(sent).toHaveLength(1);
+    expect((await cron()).body).toMatchObject({ sent: 1 });
+    expect(sent[1].html).toContain('Gloves');
+  });
+
+  it('keeps the change for the sweep when the email fails', async () => {
+    await follow('amy', 'ben');
+    addToBen({ id: 'b2', text: 'A scarf' });
+    sendResult = { ok: false, error: 'boom' };
+    expect((await notify()).body).toEqual({ ok: true });
+    sendResult = { ok: true };
+    expect((await cron()).body).toMatchObject({ sent: 1 });
+    expect(sent[1].html).toContain('A scarf');
+  });
+});

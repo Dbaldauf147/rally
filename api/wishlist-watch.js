@@ -5,6 +5,10 @@
 //                                               the follower's browser, and needed to stop it.
 //   • POST { token, on: false }               — stop the follow that token belongs to.
 //   • GET ?unsubscribe=<token>                — the same, from the link in the email.
+//   • POST { eventId, target, notify: true }  — `target`'s list just changed (the wishlist page
+//                                               sends this after its owner adds a gift): email
+//                                               that list's followers what was added, now.
+//                                               Always answers { ok: true }, followers or not.
 //   • GET (nothing else), Bearer CRON_SECRET  — Vercel Cron, daily: email every follower
 //                                               whose lists changed since they last heard.
 //
@@ -18,7 +22,7 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { randomBytes } from 'node:crypto';
-import { WATCH_COLLECTION, watchDocId, snapshotOf, checkWatch, planWatchDigest, wishlistUpdateEmail } from '../src/lib/wishlistWatch.js';
+import { WATCH_COLLECTION, watchDocId, snapshotOf, checkWatch, planWatchDigest, planListNotify, wishlistUpdateEmail } from '../src/lib/wishlistWatch.js';
 import { sendOne, mailConfigured } from '../lib/mailer.js';
 
 if (!getApps().length) {
@@ -64,6 +68,19 @@ export default async function handler(req, res) {
   }
 
   const src = req.body || {};
+  if (src.notify === true) {
+    const eventId = str(src.eventId);
+    const target = str(src.target);
+    // The same answer whatever happened, so it can't be used to learn whether a list has followers.
+    if (eventId && !eventId.includes('/') && target) {
+      try {
+        await notifyList(db, eventId, target);
+      } catch (err) {
+        console.error('wishlist-watch notify', err);
+      }
+    }
+    return res.status(200).json({ ok: true });
+  }
   if (src.on === false) {
     await stopByToken(db, str(src.token, 100));
     return res.status(200).json({ watching: false });
@@ -98,6 +115,29 @@ export default async function handler(req, res) {
     await ref.update({ token });
   }
   return res.status(200).json({ watching: true, token });
+}
+
+// Emails sent the moment a list gains something (see planListNotify). Only
+// this list's follows move on — a follower's other lists keep their changes
+// for the daily email.
+async function notifyList(db, eventId, target) {
+  if (!mailConfigured()) return;
+  const q = await db.collection(WATCH_COLLECTION).where('eventId', '==', eventId).get();
+  const watches = q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => w.target === target && validToken(w.token || ''));
+  if (!watches.length) return;
+  const snap = await db.collection('events').doc(eventId).get();
+  const event = snap.exists ? snap.data() : null;
+  const { mail } = planListNotify(event, watches, target);
+  for (const m of mail) {
+    const { subject, html } = wishlistUpdateEmail({ name: m.name, eventTitle: event.title, eventId, watcher: m.watcher, lists: m.lists, instant: true });
+    const r = await sendOne({ to: m.to, subject, html, fromName: 'Rally' });
+    if (!r.ok) continue; // the daily sweep tries again
+    const batch = db.batch();
+    for (const id of m.watchIds) {
+      batch.update(db.collection(WATCH_COLLECTION).doc(id), { seen: m.seen[id], sentAt: FieldValue.serverTimestamp(), notifiedAt: Date.now() });
+    }
+    await batch.commit();
+  }
 }
 
 // The daily emails. Each follower gets one email covering every list they
