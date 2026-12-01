@@ -21,6 +21,11 @@
 //     same way: what's there now is copied first.
 //   • POST { action: 'download', id? } — a restore point (or, with no id, the
 //     wedding as it is now) as one file, to keep somewhere else.
+//   • POST { action: 'email' } — that file, of the wedding as it is now, to
+//     the signed-in person's own (verified) address. Never anywhere else.
+//   • The daily run also emails the owner a copy: the first time, then at
+//     most weekly and only when the wedding changed (weddingBackups/{uid}
+//     .emailedAt / .emailedFingerprint).
 //
 // Each restore point holds the guest lists (`main`, `v2`) and, since this was
 // added, the rest of the Wedding tab (`rest`). A wedding too big for one
@@ -32,7 +37,8 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { fingerprint, shouldSnapshot, planPrune, backupSummary, restOf, backupFile } from '../lib/weddingBackups.js';
+import { fingerprint, shouldSnapshot, planPrune, backupSummary, restOf, backupFile, backupEmail, emailDue } from '../lib/weddingBackups.js';
+import { sendOne, mailConfigured } from '../lib/mailer.js';
 import { withGuestLists, replaceGuestList } from '../lib/weddingGuestRead.js';
 import { weddingSpaceFor, verifiedEmail } from '../lib/weddingSpaceServer.js';
 
@@ -94,6 +100,16 @@ async function readSnapshot(db, uid, id) {
   return { at: d.at, reason: d.reason, main: arr(d.main), v2: arr(d.v2), rest };
 }
 
+/* Sends the wedding as it is (`data`, a wedding document with its guests) to
+   `to`, as the backup file. Returns sendOne's { ok, error? }. */
+async function emailCopy(to, data, why) {
+  const main = arr(data?.[KEYS.main]);
+  const v2 = arr(data?.[KEYS.v2]);
+  const file = backupFile({ at: Date.now(), reason: why === 'asked' ? 'email' : 'weekly-email', main, v2, rest: restOf(data) });
+  const { subject, html, filename } = backupEmail(file, { why });
+  return sendOne({ to, subject, html, fromName: 'Rally Wedding', attachments: [{ filename, content: JSON.stringify(file, null, 1) }] });
+}
+
 async function daily(req, res, db) {
   // Vercel sends the project's CRON_SECRET as a bearer token when one is set.
   const secret = process.env.CRON_SECRET;
@@ -106,8 +122,21 @@ async function daily(req, res, db) {
     try {
       // Each wedding once, through its owner ('' — not through the people it's shared with).
       const space = await weddingSpaceFor(db, userDoc.id, { email: '', userData: userDoc.data() || {} });
-      const made = await takeSnapshot(db, space.id, await withGuestLists(db, space.base, space.data), 'daily');
-      if (made) results.push({ uid: userDoc.id, guests: made.mainCount });
+      const data = await withGuestLists(db, space.base, space.data);
+      const made = await takeSnapshot(db, space.id, data, 'daily');
+      const result = made ? { uid: userDoc.id, guests: made.mainCount } : null;
+      // The owner's copy by email: their own account's address.
+      const to = space.user?.email || space.data?.ownerEmail || '';
+      const rest = restOf(data);
+      const fp = fingerprint(data?.[KEYS.main], data?.[KEYS.v2], rest);
+      const hasWedding = arr(data?.[KEYS.main]).length || Object.keys(rest).length;
+      const metaRef = db.doc(`weddingBackups/${space.id}`);
+      if (hasWedding && to && mailConfigured() && emailDue({ meta: (await metaRef.get()).data(), fingerprint: fp })) {
+        const sent = await emailCopy(to, data, 'weekly');
+        if (sent.ok) await metaRef.set({ emailedAt: Date.now(), emailedFingerprint: fp, emailedTo: to }, { merge: true });
+        else console.error('Wedding backup email failed for', userDoc.id, sent.error);
+        results.push({ ...(result || { uid: userDoc.id }), emailed: !!sent.ok });
+      } else if (result) results.push(result);
     } catch (err) {
       console.error('Wedding backup failed for', userDoc.id, err);
       results.push({ uid: userDoc.id, error: err.message });
@@ -176,6 +205,14 @@ export default async function handler(req, res) {
       }
       const day = file.savedAt.slice(0, 10);
       return res.status(200).json({ filename: `wedding-backup-${day}.json`, json: JSON.stringify(file, null, 1) });
+    }
+
+    if (action === 'email') {
+      if (!email) return res.status(400).json({ error: 'Your account’s email address isn’t verified, so there’s nowhere safe to send it' });
+      if (!mailConfigured()) return res.status(503).json({ error: 'Email isn’t set up on this deployment' });
+      const sent = await emailCopy(email, await current(), 'asked');
+      if (!sent.ok) return res.status(502).json({ error: `The email didn’t go: ${sent.error || 'send failed'}` });
+      return res.status(200).json({ sent: true, to: email });
     }
 
     if (action === 'restoreRest') {
