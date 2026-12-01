@@ -50,7 +50,7 @@ export function secretSantaGifts({ events, userDoc, friends, me, today = new Dat
     if (!exchanges.some((x) => Array.isArray(x.record?.pairs) && x.record.pairs.length > 0)) continue;
 
     const person = (role, ref) => {
-      const friend = findFriend(friends, ref);
+      const friend = findFriend(friends, ref, data.giftFriendLinks);
       return { role, name: friend?.name || ref.name || ref.email || 'Someone', found: !!friend, ideas: giftIdeasOf(friend) };
     };
     const rows = [];

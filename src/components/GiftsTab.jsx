@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { doc, onSnapshot, setDoc, updateDoc, arrayUnion, FieldPath } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, arrayUnion, deleteField, FieldPath } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useSecretSantaHistory } from '../hooks/useSecretSantaHistory';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, giftIdeasOf, myPick, linkify } from '../lib/gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify } from '../lib/gifts';
 
 // The owner's own gift list on an event with a Secret Santa (lib/gifts.js):
 // who they drew in each draw, plus the people they always buy for (Joanne,
@@ -16,6 +16,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [links, setLinks] = useState({}); // name → Friends contact, tagged by hand
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
     return onSnapshot(doc(db, 'users', user.uid), (snap) => {
       const list = snap.exists() ? snap.data().giftPeople?.[eventId] : undefined;
       setSaved(Array.isArray(list) ? list : null);
+      setLinks(giftFriendLinks(snap.exists() ? snap.data().giftFriendLinks : null));
     }, () => setSaved(null));
   }, [user?.uid, eventId]);
 
@@ -41,6 +43,13 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
     } catch (err) {
       setError(`Couldn't save: ${err.message || err}`);
     }
+  }
+  // Tag a name on this list to a Friends contact, or (no friendId) clear the
+  // tag. One map for every event; only this name's entry is written.
+  async function tagPerson(person, friendId) {
+    const key = giftLinkKey(person);
+    if (!key) return;
+    await setDoc(doc(db, 'users', user.uid), { giftFriendLinks: { [key]: friendId || deleteField() } }, { mergeFields: [new FieldPath('giftFriendLinks', key)] });
   }
   function addPerson() {
     const clean = name.trim().replace(/\s+/g, ' ');
@@ -70,6 +79,8 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
           person={mainPick ? current(mainPick) : null}
           empty={`No pick yet — names haven’t been drawn for ${year}, or you aren’t in that draw.`}
           friends={friends}
+          links={links}
+          onTag={tagPerson}
           user={user}
         />
       )}
@@ -81,13 +92,15 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
           label={isAlwaysGiftPerson(p) ? `Always buying for${giftRelation(p) ? ` — ${giftRelation(p)}` : ''}` : 'Also buying for'}
           person={{ name: p, email: '' }}
           friends={friends}
+          links={links}
+          onTag={tagPerson}
           user={user}
           onRemove={isAlwaysGiftPerson(p) ? undefined : () => savePeople(people.filter((x) => x !== p))}
         />
       ))}
 
       {draws.map((d, i) => (
-        <DrawPick key={d.id} draw={d} nth={i + 2} eventId={eventId} user={user} year={year} me={me} current={current} friends={friends} />
+        <DrawPick key={d.id} draw={d} nth={i + 2} eventId={eventId} user={user} year={year} me={me} current={current} friends={friends} links={links} onTag={tagPerson} />
       ))}
 
       <div data-testid="gift-add-person" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
@@ -119,7 +132,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
 }
 
 // Who the owner drew in one of the event's extra draws ("Sibs Secret Santa").
-function DrawPick({ draw, nth, eventId, user, year, me, current, friends }) {
+function DrawPick({ draw, nth, eventId, user, year, me, current, friends, links, onTag }) {
   const { history, loadError } = useSecretSantaHistory(user, eventId, draw.id);
   const ordinal = nth === 2 ? '2nd' : nth === 3 ? '3rd' : `${nth}th`;
   if (history === null && !loadError) return null;
@@ -131,19 +144,35 @@ function DrawPick({ draw, nth, eventId, user, year, me, current, friends }) {
       person={pick ? current(pick) : null}
       empty={`No pick yet — names haven’t been drawn for ${draw.name} in ${year}, or you aren’t in that draw.`}
       friends={friends}
+      links={links}
+      onTag={onTag}
       user={user}
     />
   );
 }
 
 // One person: who they are to this list, and their gift ideas from Friends.
-function PersonCard({ testid, label, person, empty, friends, user, onRemove }) {
+function PersonCard({ testid, label, person, empty, friends, links, onTag, user, onRemove }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const friend = person ? findFriend(friends, person) : null;
+  const friend = person ? findFriend(friends, person, links) : null;
+  const tagged = person ? !!taggedFriend(friends, person, links) : false;
   const ideas = giftIdeasOf(friend);
+  const listedAs = person?.name || person?.email || '';
+  const choices = (friends || [])
+    .filter((f) => f && (f.name || '').trim())
+    .sort((a, b) => a.name.trim().localeCompare(b.name.trim()));
+
+  async function tag(friendId) {
+    setError('');
+    try {
+      await onTag(person, friendId);
+    } catch (err) {
+      setError(`Couldn't save: ${err.message || err}`);
+    }
+  }
 
   async function addIdea() {
     const text = draft.trim();
@@ -170,13 +199,32 @@ function PersonCard({ testid, label, person, empty, friends, user, onRemove }) {
             <span data-testid="gift-name" style={{ fontSize: '1rem', fontWeight: 700, color: '#1F2937' }}>{friend?.name || person.name || person.email || 'Someone'}</span>
             <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.75rem' }}>
               {friend && <button type="button" style={link} onClick={() => navigate('/friends')} title="Gift ideas are kept on this person’s Friends page">Open Friends</button>}
+              {tagged && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={() => tag('')} title={`Stop using this friend for ${listedAs}`}>Untag</button>}
               {onRemove && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={onRemove} aria-label={`Remove ${person.name} from this list`}>Remove</button>}
             </span>
           </div>
+          {tagged && (
+            <div data-testid="gift-tagged" style={{ fontSize: '0.75rem', color: '#6B7280' }}>Tagged from “{listedAs}”</div>
+          )}
           {!friend ? (
-            <div style={{ marginTop: '0.25rem', fontSize: '0.82rem', color: '#B45309' }}>
-              Not found on your Friends page, so there are no gift ideas to show. Add them there under this name to see their ideas here.
-            </div>
+            <>
+              <div style={{ marginTop: '0.25rem', fontSize: '0.82rem', color: '#B45309' }}>
+                Not found on your Friends page, so there are no gift ideas to show. Tag them to a friend below, or add them on the Friends page under this name.
+              </div>
+              {onTag && (
+                <select
+                  data-testid="gift-tag-friend"
+                  aria-label={`Tag ${listedAs} to a friend`}
+                  value=""
+                  onChange={(e) => { if (e.target.value) tag(e.target.value); }}
+                  style={{ ...input, marginTop: '0.45rem', maxWidth: '100%' }}
+                >
+                  <option value="">{choices.length ? 'Tag to a friend…' : 'No friends to tag yet'}</option>
+                  {choices.map((f) => <option key={f.id} value={f.id}>{f.name.trim()}</option>)}
+                </select>
+              )}
+              {error && <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#B91C1C' }}>{error}</p>}
+            </>
           ) : (
             <>
               {ideas.length === 0 ? (
