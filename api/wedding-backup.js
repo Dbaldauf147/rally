@@ -22,7 +22,8 @@
 //   • POST { action: 'download', id? } — a restore point (or, with no id, the
 //     wedding as it is now) as one file, to keep somewhere else.
 //   • POST { action: 'email' } — that file, of the wedding as it is now, to
-//     the signed-in person's own (verified) address. Never anywhere else.
+//     the address the caller signs in with. Never an address from the
+//     request. (It needn't be verified: they can download the same file.)
 //   • The daily run also emails the owner a copy: the first time, then at
 //     most weekly and only when the wedding changed (weddingBackups/{uid}
 //     .emailedAt / .emailedFingerprint).
@@ -153,11 +154,16 @@ export default async function handler(req, res) {
 
   let caller;
   let email = '';
+  // The address the caller signs in with, verified or not: where "Email me a
+  // copy" goes. Unlike `email`, it never decides whose wedding they can
+  // reach — only where a copy of the one they can already download is sent.
+  let signInEmail = '';
   try {
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     const decoded = await getAuth().verifyIdToken(token);
     caller = decoded.uid;
     email = verifiedEmail(decoded);
+    signInEmail = String(decoded.email || '').trim().toLowerCase();
   } catch {
     return res.status(401).json({ error: 'Sign in again' });
   }
@@ -208,11 +214,11 @@ export default async function handler(req, res) {
     }
 
     if (action === 'email') {
-      if (!email) return res.status(400).json({ error: 'Your account’s email address isn’t verified, so there’s nowhere safe to send it' });
+      if (!signInEmail) return res.status(400).json({ error: 'Your account has no email address to send it to' });
       if (!mailConfigured()) return res.status(503).json({ error: 'Email isn’t set up on this deployment' });
-      const sent = await emailCopy(email, await current(), 'asked');
+      const sent = await emailCopy(signInEmail, await current(), 'asked');
       if (!sent.ok) return res.status(502).json({ error: `The email didn’t go: ${sent.error || 'send failed'}` });
-      return res.status(200).json({ sent: true, to: email });
+      return res.status(200).json({ sent: true, to: signInEmail });
     }
 
     if (action === 'restoreRest') {
