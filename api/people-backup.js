@@ -31,6 +31,18 @@ import { planPrune } from '../lib/weddingBackups.js';
 import { sendOne, mailConfigured } from '../lib/mailer.js';
 import { purgeTrash } from '../lib/peopleTrash.js';
 import { withGuestLists } from '../lib/weddingGuestRead.js';
+import { weddingSpaceFor } from '../lib/weddingSpaceServer.js';
+import { weddingFieldsOf } from '../src/lib/weddingSpaceCore.js';
+
+/* The account with its wedding guests as they really are. A wedding that has
+   moved to its shared space (lib/weddingSpaceServer.js) is read from there —
+   the copy left on the user document stops changing. Only the owner's: a
+   wedding shared with someone is backed up with its owner's account. */
+async function withWedding(db, uid, userData) {
+  const space = await weddingSpaceFor(db, uid, { email: '', userData });
+  if (space.role !== 'owner') return withGuestLists(db, uid, userData);
+  return withGuestLists(db, space.base, { ...userData, ...weddingFieldsOf(space.data) });
+}
 
 if (!getApps().length) {
   const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
@@ -153,7 +165,7 @@ async function daily(req, res, db) {
     // The Friends trash: anything deleted more than thirty days ago goes now.
     await purgeTrash(db, uid).catch((err) => console.error('People trash purge failed for', uid, err));
     try {
-      userData = await withGuestLists(db, uid, userData);
+      userData = await withWedding(db, uid, userData);
       const result = await backupAccount(db, uid, userData);
       // The heartbeat the weekly digest reads (backupHealth): written on every
       // run, since a quiet day writes no file.
@@ -217,7 +229,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'run') {
-      const userData = await withGuestLists(db, uid, (await db.doc(`users/${uid}`).get()).data() || {});
+      const userData = await withWedding(db, uid, (await db.doc(`users/${uid}`).get()).data() || {});
       const result = await backupAccount(db, uid, userData, { reason: 'manual' });
       return res.status(200).json({ saved: result.saved, file: result.saved ? summary(result.meta) : null });
     }

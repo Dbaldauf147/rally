@@ -17,6 +17,7 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { weddingStats, snapshotOf } from '../lib/weddingStats.js';
+import { weddingSpaceFor } from '../lib/weddingSpaceServer.js';
 import { checklistSummary, checklistSnapshot, checklistDelta } from '../lib/weddingChecklistDigest.js';
 import { sendOne, mailConfigured } from '../lib/mailer.js';
 
@@ -428,6 +429,11 @@ export async function sendDigestForUser(uid, userData, now, to = null, env = glo
   };
 }
 
+/* The digest is the wedding's (its checklist, guests and settings — shared,
+   see lib/weddingSpaceServer.js), with the account's own address as the
+   fallback recipient, as before. */
+const digestData = (space) => ({ ...space.data, email: space.data.email || space.user.email || '' });
+
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -447,7 +453,7 @@ export default async function handler(req, res) {
     try {
       const snap = await db.collection('users').doc(uid).get();
       if (!snap.exists) return res.status(404).json({ error: 'user not found' });
-      const built = buildDigestForUser(snap.data());
+      const built = buildDigestForUser(digestData(await weddingSpaceFor(db, uid, { userData: snap.data() })));
       if (built.skipped) return res.status(200).json({ skipped: built.skipped });
       return res.status(200).json({ html: built.html, subject: built.subject });
     } catch (err) {
@@ -475,7 +481,8 @@ export default async function handler(req, res) {
       if (!to.length) {
         return res.status(200).json({ sent: 0, skipped: 'no address on your account to send a test to' });
       }
-      const result = await sendDigestForUser(uid, snap.data(), new Date(), to);
+      const space = await weddingSpaceFor(db, uid, { userData: snap.data() });
+      const result = await sendDigestForUser(space.id, digestData(space), new Date(), to);
       if (result.skipped) return res.status(200).json({ sent: 0, ...result });
       if (!result.success) return res.status(502).json(result);
       // Deliberately does NOT write lastSnapshot: a test send shouldn't consume
@@ -493,11 +500,13 @@ export default async function handler(req, res) {
   try {
     const usersSnap = await db.collection('users').get();
     for (const userDoc of usersSnap.docs) {
-      const data = userDoc.data();
+      // Each wedding once, through its owner ('' — not through the people it's shared with).
+      const space = await weddingSpaceFor(db, userDoc.id, { email: '', userData: userDoc.data() });
+      const data = digestData(space);
       const cfg = data.weddingDigest;
       if (!isDueNow(cfg, now)) continue;
       const todayKey = localDateKey(now, cfg.timezone);
-      const result = await sendDigestForUser(userDoc.id, data, now);
+      const result = await sendDigestForUser(space.id, data, now);
       if (result.skipped) { results.push(result); continue; }
       // What happened, kept where the page can read it: a refused address
       // should say so on the Wedding page, not only in a function log.
@@ -506,7 +515,7 @@ export default async function handler(req, res) {
         sentTo: result.sentTo || [],
         failed: result.failed || (result.error ? [{ email: '', error: result.error }] : []),
       };
-      await db.collection('users').doc(userDoc.id).set(
+      await space.ref.set(
         {
           weddingDigest: result.success
             // Snapshot saved only on a real send, so next week's "done this

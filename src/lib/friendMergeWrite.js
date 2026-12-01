@@ -2,11 +2,11 @@
 // looks like — is friendMerge.js; this is the order the writes go in, shared by
 // the Friends page's merge screen and the wedding guest list's.
 
-import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { mergeFriends, repointFriendIds } from './friendMerge';
 import { trashFriends } from './friendTrash';
-import { saveGuestLists } from './weddingGuestStore';
+import { saveGuestLists, ownWeddingPath } from './weddingGuestStore';
 
 /* Fold `others` into `primary` under `uid`. The kept contact is written first
  * and the duplicates trashed last, so a failure part-way leaves an extra
@@ -25,7 +25,12 @@ export async function commitFriendMerge(uid, friends, primary, others, choices) 
   }
   // Read and written in one step, against the server's copy: these are whole
   // lists, and one rewritten from an out-of-date read would undo newer edits.
-  await saveGuestLists(uid, (data) => {
+  // The guest lists live with the wedding — the user document until it moved
+  // to its shared space (lib/weddingSpaceCore.js), then there — while Reach
+  // Out is always on the user document; once they're apart, one step each.
+  const weddingPath = await ownWeddingPath(uid);
+  const together = weddingPath[0] === 'users';
+  await saveGuestLists(weddingPath, (data) => {
     const lists = {};
     const extra = {};
     for (const key of ['weddingContacts', 'weddingContactsV2']) {
@@ -36,10 +41,19 @@ export async function commitFriendMerge(uid, friends, primary, others, choices) 
       const removing = (Array.isArray(data[key]) ? data[key] : []).map((g) => g?.id).filter((id) => id != null && !kept.has(id));
       if (changed) lists[key] = { next, removing };
     }
-    const reach = repointFriendIds(data.reachOuts, removedIds, primary.id);
-    if (reach.changed) extra.reachOuts = reach.next;
+    if (together) {
+      const reach = repointFriendIds(data.reachOuts, removedIds, primary.id);
+      if (reach.changed) extra.reachOuts = reach.next;
+    }
     return { lists, extra };
   });
+  if (!together) {
+    const userRef = doc(db, 'users', uid);
+    await runTransaction(db, async (tx) => {
+      const reach = repointFriendIds((await tx.get(userRef)).data()?.reachOuts, removedIds, primary.id);
+      if (reach.changed) tx.set(userRef, { reachOuts: reach.next }, { merge: true });
+    });
+  }
   // The duplicates go to the trash rather than out of existence, so a merge
   // that folded the wrong people together can be taken apart again.
   await trashFriends(removedIds, `merged into ${merged.name || 'another contact'}`);

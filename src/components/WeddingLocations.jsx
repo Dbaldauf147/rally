@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeAreas } from '../lib/venueAreas';
 import { normalizeVenue } from '../lib/weddingVenues';
 import { VenueAreasEditor } from './VenueAreasEditor';
 import styles from './WeddingPage.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* Wedding → Locations: the places the wedding could be in, which every venue
    is matched to (the Area column on Venues). Saved as weddingVenueAreas. */
 export function WeddingLocations() {
   const { user } = useAuth();
+  const space = useWeddingSpace();
   const [areas, setAreas] = useState([]);
   const [venues, setVenues] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,18 +19,18 @@ export function WeddingLocations() {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       setAreas(normalizeAreas(data.weddingVenueAreas));
       setVenues(Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : []);
       setLoading(false);
     }, () => setLoading(false));
-  }, [user]);
+  }, [user, space.ref]);
 
   const save = (next) => {
     setAreas(next);
     if (!user) return Promise.resolve();
-    return setDoc(doc(db, 'users', user.uid), { weddingVenueAreas: next }, { merge: true })
+    return setDoc(space.ref, { weddingVenueAreas: next }, { merge: true })
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../contexts/AuthContext';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import {
   normalizeTimeline, seedTimeline, groupByMonth, itemDate, daysUntil, relativeLabel,
   splitDays, joinDays, nextItem, isOverdue, addItem, updateItem, removeItem, setDate, localToday,
 } from '../lib/weddingTimeline';
 import styles from './WeddingTimeline.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* The planning timeline on real dates.
 
@@ -16,7 +15,7 @@ import styles from './WeddingTimeline.module.css';
    carries the page when it opens offline. */
 const CACHE_KEY = 'rally.weddingTimeline.v1';
 
-function useTimeline(userId) {
+function useTimeline(ref) {
   const [timeline, setTimeline] = useState(() => {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -35,17 +34,17 @@ function useTimeline(userId) {
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
     const next = pendingWrite.current;
-    if (!next || !userId) return;
+    if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(doc(db, 'users', userId), { weddingTimeline: next }, { merge: true })
+    setDoc(ref, { weddingTimeline: next }, { merge: true })
       .catch(() => {}) // offline: the local cache still holds the edit
       .then(() => { syncedEdits.current = Math.max(syncedEdits.current, version); });
-  }, [userId]);
+  }, [ref]);
 
   useEffect(() => {
-    if (!userId) return undefined;
-    return onSnapshot(doc(db, 'users', userId), (snap) => {
+    if (!ref) return undefined;
+    return onSnapshot(ref, (snap) => {
       setLoaded(true);
       if (snap.metadata.hasPendingWrites) return;
       if (localEdits.current !== syncedEdits.current) return; // unsent edit wins
@@ -58,7 +57,7 @@ function useTimeline(userId) {
       setTimeline(remote);
       try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
     }, () => setLoaded(true));
-  }, [userId]);
+  }, [ref]);
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushWrite(); };
@@ -173,8 +172,8 @@ function EditItem({ item, onChange, onRemove }) {
 }
 
 export function WeddingTimeline() {
-  const { user } = useAuth();
-  const { timeline: stored, loaded, update } = useTimeline(user?.uid);
+  const space = useWeddingSpace();
+  const { timeline: stored, loaded, update } = useTimeline(space?.ref);
   const timeline = stored || seedTimeline();
   const [editing, setEditing] = useState(false);
   const today = localToday();

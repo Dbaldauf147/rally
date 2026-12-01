@@ -47,6 +47,7 @@ import { GMAIL_SCOPES } from '../lib/weddingGmailAuth.js';
 import { buildRawEmail, createDraft } from '../lib/weddingVenueDraft.js';
 import { draftOf, fillTemplate, replySettingsFor, subjectOf, templateOf } from '../src/lib/weddingVenueReply.js';
 import { mergeScannedVenues, normalizeVenue, stampStatusChanges } from '../src/lib/weddingVenues.js';
+import { weddingSpaceFor, verifiedEmail } from '../lib/weddingSpaceServer.js';
 import { lookupMapsLink } from '../lib/venueMapsLookup.js';
 
 export const config = { maxDuration: 300 };
@@ -114,8 +115,10 @@ async function scanFor(db, uid, { full = false } = {}) {
 }
 
 // A new email to the venue — never a reply in one of its threads.
-async function draftOutreach(db, uid, venueId, templateId) {
-  const user = (await db.doc(`users/${uid}`).get()).data() || {};
+// The venues and the outreach templates are the wedding's (shared, see
+// lib/weddingSpaceServer.js); the Gmail connection is the caller's own.
+async function draftOutreach(db, uid, venueId, templateId, email) {
+  const user = (await weddingSpaceFor(db, uid, { email })).data;
   const venue = (Array.isArray(user.weddingVenues) ? user.weddingVenues : []).find((v) => v?.id === venueId);
   if (!venue) throw Object.assign(new Error('That venue isn’t on the list any more'), { status: 404 });
   const settings = replySettingsFor(user);
@@ -199,12 +202,15 @@ async function scheduledScan(req, res, db, now = new Date()) {
     const uid = userDoc.id;
     const userRef = db.doc(`users/${uid}`);
     const { day } = localParts(now, data.weddingGmail.timezone);
+    // The inbox is this person's; the venues it finds go on their wedding —
+    // their own, or the one shared with them.
+    const space = await weddingSpaceFor(db, uid, { userData: data });
     // Marked first, so a scan that dies half-way isn't retried all afternoon.
     await userRef.set({ weddingGmail: { lastAutoScanDate: day } }, { merge: true });
     try {
       const scan = await scanFor(db, uid);
       // Re-read: the scan takes a while and the page may have saved meanwhile.
-      const fresh = (await userRef.get()).data() || {};
+      const fresh = (await space.ref.get()).data() || {};
       const existing = Array.isArray(fresh.weddingVenues) ? fresh.weddingVenues.map((v) => normalizeVenue(v)) : [];
       const merged = mergeScannedVenues(existing, scan.venues, fresh.weddingVenueDismissed || []);
       const { added, updated } = merged;
@@ -214,10 +220,8 @@ async function scheduledScan(req, res, db, now = new Date()) {
         day, threadCount: scan.threadCount, added, updatedCount: updated.length, at: now.toISOString(),
         ...(scan.ai ? { aiError: scan.ai.error, aiDetail: scan.ai.detail || '' } : {}),
       };
-      await userRef.set({
-        ...(added.length || updated.length ? { weddingVenues: list } : {}),
-        weddingGmail: { lastAutoScan: summary },
-      }, { merge: true });
+      if (added.length || updated.length) await space.ref.set({ weddingVenues: list }, { merge: true });
+      await userRef.set({ weddingGmail: { lastAutoScan: summary } }, { merge: true });
       results.push({ uid, ...summary });
     } catch (err) {
       await userRef.set({ weddingGmail: { lastAutoScan: { day, error: err.message, at: now.toISOString() } } }, { merge: true }).catch(() => {});
@@ -235,9 +239,12 @@ export default async function handler(req, res) {
   if (req.method === 'GET') return scheduledScan(req, res, getFirestore());
 
   let uid;
+  let callerEmail = '';
   try {
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    uid = (await getAuth().verifyIdToken(token)).uid;
+    const decoded = await getAuth().verifyIdToken(token);
+    uid = decoded.uid;
+    callerEmail = verifiedEmail(decoded);
   } catch {
     return res.status(401).json({ error: 'Sign in again' });
   }
@@ -293,7 +300,7 @@ export default async function handler(req, res) {
 
   if (action === 'draftOutreach' || action === 'draftReply') {
     try {
-      return res.status(200).json(await draftOutreach(db, uid, String(req.body?.venueId || ''), String(req.body?.templateId || '')));
+      return res.status(200).json(await draftOutreach(db, uid, String(req.body?.venueId || ''), String(req.body?.templateId || ''), callerEmail));
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message || 'Could not draft the email', ...(err.code ? { code: err.code } : {}) });
     }

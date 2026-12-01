@@ -38,6 +38,10 @@ import { GuestListGuardError, usesGuestDocs, inListOrder, sameGuests } from '../
 import { WeddingBackups } from './WeddingBackups';
 import { callBackupApi } from '../lib/weddingBackupApi';
 import styles from './WeddingPage.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
+import { WeddingSpaceProvider } from './WeddingSpaceContext';
+import { WeddingSharing } from './WeddingSharing';
+import { friendLinksFor, friendsFromLinks, stableJson } from '../lib/weddingSpaceCore';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -344,6 +348,14 @@ function renderCell(col, c) {
    shared with the checklist beside it. */
 function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   const { user } = useAuth();
+  // The wedding being shown (lib/weddingSpaceCore.js). Someone it's shared
+  // with (an editor) works on the guests and settings, but the Friends list
+  // the guests are linked to is the owner's: they don't read it or write to
+  // it, and see each linked contact's name and couple link from the copy the
+  // owner's page keeps on the wedding (weddingFriendLinks).
+  const space = useWeddingSpace();
+  const isEditor = space.role === 'editor';
+  const [friendLinks, setFriendLinks] = useState(null);
   // The main list is the real one: the weekly email, the budget headcount, the
   // Friends sync and the other subtabs all read it. The second version is a
   // what-if copy beside it — same table and settings, its own guests.
@@ -499,7 +511,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
   useEffect(() => {
     if (!user) return;
-    const ref = doc(db, 'users', user.uid);
+    const ref = space.ref;
     const unsub = onSnapshot(
       ref,
       async (snap) => {
@@ -520,7 +532,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         setSavedSides(Array.isArray(data.weddingSides) ? data.weddingSides : []);
         setGroupDescriptions(data.weddingGroupDescriptions && typeof data.weddingGroupDescriptions === 'object' ? data.weddingGroupDescriptions : {});
         setSavedCategories(Array.isArray(data.weddingCategories) ? data.weddingCategories : []);
-        setFriendsSynced(!!data[SYNC_FLAG]);
+        setFriendLinks(data.weddingFriendLinks && typeof data.weddingFriendLinks === 'object' ? data.weddingFriendLinks : {});
+        // Only the owner's own document says whether their Friends have had
+        // the pass (below); until the wedding moved, that's this one.
+        if (space.role === 'legacy') setFriendsSynced(!!data[SYNC_FLAG]);
         setColumnConfig(data.weddingColumnConfig && typeof data.weddingColumnConfig === 'object' ? data.weddingColumnConfig : {});
         // Not while a pick is still waiting to be saved, or the snapshot of the
         // previous save would snap the picker back mid-drag.
@@ -600,7 +615,16 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       },
     );
     return unsub;
-  }, [user, listKey, otherKey, isMain]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, listKey, otherKey, isMain, space.ref]);
+
+  // Whether this person's Friends have had their pass from the guest list —
+  // theirs, on their own user document, wherever the wedding lives.
+  useEffect(() => {
+    if (!user || space.role === 'legacy') return undefined;
+    if (isEditor) { setFriendsSynced(true); return undefined; }
+    return onSnapshot(doc(db, 'users', user.uid), (snap) => setFriendsSynced(!!snap.data()?.[SYNC_FLAG]), () => {});
+  }, [user, space.role, isEditor]);
 
   /* One document per guest: the two lists as live snapshots. A snapshot from
      the local cache that holds nobody isn't taken as "no guests" — on a
@@ -617,10 +641,10 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       if (!fromServer && snap.docs.length === 0) return;
       set({ list: snap.docs.map((d) => ({ ...d.data(), id: d.id })), fromServer });
     };
-    const unsubMine = onSnapshot(guestsCollection(user.uid, listKey), read(setGuestDocs), onErr);
-    const unsubOther = onSnapshot(guestsCollection(user.uid, otherKey), read(setOtherGuestDocs), onErr);
+    const unsubMine = onSnapshot(guestsCollection(space.path, listKey), read(setGuestDocs), onErr);
+    const unsubOther = onSnapshot(guestsCollection(space.path, otherKey), read(setOtherGuestDocs), onErr);
     return () => { unsubMine(); unsubOther(); };
-  }, [user, storeMode, listKey, otherKey]);
+  }, [user, storeMode, listKey, otherKey, space.path]);
 
   useEffect(() => {
     if (storeMode !== 'docs' || !guestDocs) return;
@@ -651,11 +675,11 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     if (sameGuests(guestDocs.list, listCopy.mine)) return undefined;
     const t = setTimeout(() => {
       if (savesInFlight.current) return;
-      repairGuestListCopy(user.uid, listKey, inListOrder(guestDocs.list, listCopy.mine))
+      repairGuestListCopy(space.path, listKey, inListOrder(guestDocs.list, listCopy.mine))
         .catch((err) => console.error('Repairing the guest list copy failed:', err));
     }, 5000);
     return () => clearTimeout(t);
-  }, [storeMode, user, guestDocs, listCopy.mine, listKey]);
+  }, [storeMode, user, guestDocs, listCopy.mine, listKey, space.path]);
 
   /* Moving to one document per guest (moveGuestListsToDocuments): tried once
      each time the main list opens until it has happened. It checks its own
@@ -664,36 +688,36 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   useEffect(() => {
     if (!isMain || !user || storeMode !== 'array' || loading || loadError || !contacts.length || moveTried.current) return;
     moveTried.current = true;
-    moveGuestListsToDocuments(user.uid)
+    moveGuestListsToDocuments(space.path)
       .then((r) => {
         if (r.moved) console.info(`Guest list moved to one document per guest (${r.guests}).`);
         else if (!['rules', 'already', 'empty'].includes(r.reason)) console.warn('Guest list not moved to per-guest documents:', r.reason);
       })
       .catch((err) => console.warn('Guest list not moved to per-guest documents:', err.message));
-  }, [isMain, user, storeMode, loading, loadError, contacts.length]);
+  }, [isMain, user, storeMode, loading, loadError, contacts.length, space.path]);
 
   /* Every guest goes on the Friends page too. The list that was here before
      that rule gets one pass the first time the page opens; guests added since
      are handled as they're added (addNewGuest, performImport). */
   useEffect(() => {
-    if (!isMain || !user || friendsSynced !== false || contacts.length === 0 || friendSyncStarted.current) return;
+    if (isEditor || !isMain || !user || friendsSynced !== false || contacts.length === 0 || friendSyncStarted.current) return;
     friendSyncStarted.current = true;
-    syncWeddingGuestsToFriends(user.uid, { markDone: true })
+    syncWeddingGuestsToFriends(user.uid, { markDone: true, where: space.path })
       .then(({ created, linked }) => {
         if (linked) setFriendSyncMsg(friendSyncSummary(created, linked));
       })
       .catch((err) => console.error('Wedding → Friends sync failed:', err));
-  }, [user, friendsSynced, contacts.length, isMain]);
+  }, [user, friendsSynced, contacts.length, isMain, isEditor, space.path]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isEditor) return undefined;
     const unsub = onSnapshot(
       collection(db, 'users', user.uid, 'friends'),
       (snap) => setFriends(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       (err) => console.error('Friends snapshot error:', err),
     );
     return unsub;
-  }, [user]);
+  }, [user, isEditor]);
 
   /* Everyone on the main list is on the second version too. A guest added to
      the main list (or there before the second version existed) is copied in
@@ -708,9 +732,9 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     const have = new Set(contacts.map((c) => c.id));
     const missing = otherContacts.filter((c) => !have.has(c.id));
     if (!missing.length) return;
-    saveGuestLists(user.uid, { [listKey]: { base: contacts, next: [...contacts, ...missing] } })
+    saveGuestLists(space.path, { [listKey]: { base: contacts, next: [...contacts, ...missing] } })
       .catch((err) => console.error('Adding main-list guests to the second version failed:', err));
-  }, [isMain, loading, user, otherContacts, contacts, listKey]);
+  }, [isMain, loading, user, otherContacts, contacts, listKey, space.path]);
 
   /* The list is ~15 columns tall and the button can sit anywhere the toolbar
      wraps it — on a phone at the left edge, low on the screen, above the
@@ -778,7 +802,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       if (!quiet) setContacts(list);
       savesInFlight.current += 1;
       try {
-        await saveGuestLists(user.uid, { [listKey]: { base, next: list, removing } });
+        await saveGuestLists(space.path, { [listKey]: { base, next: list, removing } });
       } finally {
         savesInFlight.current -= 1;
       }
@@ -860,7 +884,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     setDigestCfg(next);
     setDigestMsg(null);
     try {
-      await setDoc(doc(db, 'users', user.uid), { weddingDigest: patch }, { merge: true });
+      await setDoc(space.ref, { weddingDigest: patch }, { merge: true });
     } catch (err) {
       setDigestMsg({ type: 'error', text: `Couldn’t save: ${err.message}` });
     }
@@ -910,7 +934,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
   const persistSides = async (next) => {
     if (!user) return;
-    await setDoc(doc(db, 'users', user.uid), { weddingSides: next }, { merge: true });
+    await setDoc(space.ref, { weddingSides: next }, { merge: true });
   };
 
   // "+ New side…" in any dropdown: ask for the name, keep it, hand it back.
@@ -925,12 +949,12 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
   const persistGroups = async (next) => {
     if (!user) return;
-    await setDoc(doc(db, 'users', user.uid), { weddingGroups: next }, { merge: true });
+    await setDoc(space.ref, { weddingGroups: next }, { merge: true });
   };
 
   const persistCategories = async (next) => {
     if (!user) return;
-    await setDoc(doc(db, 'users', user.uid), { weddingCategories: next }, { merge: true });
+    await setDoc(space.ref, { weddingCategories: next }, { merge: true });
   };
 
   /* A colour picker fires on every step of a drag, so the pick shows at once
@@ -942,7 +966,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     outlineSaveTimer.current = setTimeout(() => {
       outlineSaveTimer.current = null;
       if (!user) return;
-      setDoc(doc(db, 'users', user.uid), { weddingOutlineColors: next }, { merge: true })
+      setDoc(space.ref, { weddingOutlineColors: next }, { merge: true })
         .catch((err) => console.error('Failed to save outline colours:', err));
     }, 400);
   };
@@ -952,7 +976,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     setGroupView(next);
     if (!user) return;
     try {
-      await setDoc(doc(db, 'users', user.uid), { weddingGroupView: next }, { merge: true });
+      await setDoc(space.ref, { weddingGroupView: next }, { merge: true });
     } catch (err) {
       console.error('Failed to save group view:', err);
     }
@@ -963,7 +987,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     setHiddenOutlines(next);
     if (!user) return;
     try {
-      await setDoc(doc(db, 'users', user.uid), { weddingOutlinesHidden: next }, { merge: true });
+      await setDoc(space.ref, { weddingOutlinesHidden: next }, { merge: true });
     } catch (err) {
       console.error('Failed to save outline visibility:', err);
     }
@@ -978,7 +1002,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     if (next === ownGroupRate(name, groupRates)) return;
     setGroupRates((r) => ({ ...r, [key]: next }));
     if (!user) return;
-    setDoc(doc(db, 'users', user.uid), { weddingGroupDeclineRates: { [key]: next } }, { merge: true })
+    setDoc(space.ref, { weddingGroupDeclineRates: { [key]: next } }, { merge: true })
       .catch((err) => console.error('Failed to save group decline rate:', err));
   };
 
@@ -988,33 +1012,47 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     if (next === declineRate) return;
     setDeclineRate(next);
     if (!user) return;
-    setDoc(doc(db, 'users', user.uid), { weddingDeclineRate: next }, { merge: true })
+    setDoc(space.ref, { weddingDeclineRate: next }, { merge: true })
       .catch((err) => console.error('Failed to save decline rate:', err));
   };
 
   const persistColumnConfig = async (next) => {
     if (!user) return;
-    await setDoc(doc(db, 'users', user.uid), { weddingColumnConfig: next }, { merge: true });
+    await setDoc(space.ref, { weddingColumnConfig: next }, { merge: true });
   };
 
   const friendsById = useMemo(() => {
+    if (isEditor) return friendsFromLinks(friendLinks);
     const m = new Map();
     friends.forEach((f) => m.set(f.id, f));
     return m;
-  }, [friends]);
+  }, [friends, isEditor, friendLinks]);
+
+  /* The owner keeps the wedding's copy of what it needs from their Friends
+     list — each linked contact's name and couple link, nothing else — up to
+     date, for the people it's shared with. Only once both have loaded, and
+     only when it changed. */
+  const otherForLinks = otherContacts || null;
+  useEffect(() => {
+    if (space.role !== 'owner' || loading || loadError || friendLinks === null || !friends.length) return;
+    const next = friendLinksFor([contacts, otherForLinks || []], friendsById);
+    if (stableJson(next) === stableJson(friendLinks)) return;
+    setDoc(space.ref, { weddingFriendLinks: next }, { merge: true })
+      .catch((err) => console.warn('Sharing the guests’ Friends links failed:', err.message));
+  }, [space.role, space.ref, loading, loadError, friendLinks, friends.length, contacts, otherForLinks, friendsById]);
 
   /* A guest linked to a Friends contact goes by the contact's name, wherever
      it was changed — the Friends tab, a merge, or a link made by the Friend
      column or Auto-match. Shown at once and saved, so the export and the
      weekly email say the same. */
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || isEditor) return;
     const next = withFriendNames(contacts, friendsById);
     if (next === contacts) return;
     setContacts(next);
     persistContacts(next, { quiet: true }).catch((err) => console.error('Syncing guest names from Friends failed:', err));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contacts, friendsById, loading, user]);
+  }, [contacts, friendsById, loading, user, isEditor]);
 
   const friendsSorted = useMemo(
     () => [...friends].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
@@ -1337,7 +1375,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     });
     const nextSaved = Array.from(new Set(savedGroups.map(now).concat(retired.map(now)))).sort((a, b) => a.localeCompare(b));
     saveGuestLists(
-      user.uid,
+      space.path,
       {
         ...(has(contacts) ? { [listKey]: { base: contacts, next: move(contacts) } } : {}),
         ...(has(otherContacts) ? { [otherKey]: { base: otherContacts, next: move(otherContacts) } } : {}),
@@ -1346,9 +1384,9 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     )
       .then(() => { retiredRename.current = ''; })
       .catch((err) => { retiredRename.current = 'failed'; console.warn('Group not renamed:', err.message); });
-  }, [user, loading, loadError, groupSeeds, contacts, otherContacts, savedGroups, listKey, otherKey]);
+  }, [user, loading, loadError, groupSeeds, contacts, otherContacts, savedGroups, listKey, otherKey, space.path]);
 
-  if (user?.email !== 'baldaufdan@gmail.com') return <Navigate to="/" replace />;
+  if (user?.email !== 'baldaufdan@gmail.com' && !isEditor) return <Navigate to="/" replace />;
 
   // The whole list (minus hidden guests) as a formatted .xlsx. ExcelJS is
   // big, so it only loads when someone actually exports.
@@ -1632,7 +1670,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     if (Object.keys(rateChanges).length) setGroupRates((r) => ({ ...r, ...rateChanges }));
     if (!user) return;
     await saveGuestLists(
-      user.uid,
+      space.path,
       {
         ...(changed ? { [listKey]: { base: contacts, next: nextContacts } } : {}),
         ...(changed && otherContacts ? { [otherKey]: { base: otherContacts, next: renameGroup(otherContacts) } } : {}),
@@ -1692,7 +1730,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     setSavedCategories(nextSaved);
     if (!user) return;
     await saveGuestLists(
-      user.uid,
+      space.path,
       {
         ...(changed ? { [listKey]: { base: contacts, next: nextContacts } } : {}),
         ...(changed && otherContacts ? { [otherKey]: { base: otherContacts, next: renameCategory(otherContacts) } } : {}),
@@ -2015,7 +2053,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     const draft = {};
     for (const f of CONTACT_FORM_FIELDS) draft[f.key] = c[f.key] || '';
     draft.friendId = c.friendId || '';
-    const viaFriend = !!c.friendId;
+    const viaFriend = !!c.friendId && !isEditor;
     setEditing({ id: c.id, draft, viaFriend });
   };
 
@@ -2195,7 +2233,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     if (!user) return;
     const removedFriendIds = friendMerge ? friendMerge.others.map((f) => f.id) : [];
     await persistContacts(applyGuestMerge(contacts, guest, removedGuestIds, removedFriendIds), { removing: removedGuestIds });
-    if (friendMerge) {
+    if (friendMerge && !isEditor) {
       await commitFriendMerge(user.uid, friends, friendMerge.primary, friendMerge.others, friendMerge.choices);
     }
     setMergingGuests(null);
@@ -2237,7 +2275,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
      since from then on only the wedding box is this page's to save. */
   const addGuestToFriends = async () => {
     const ed = editingRef.current;
-    if (!user || !ed || ed.id === null || addingFriend) return;
+    if (!user || !ed || ed.id === null || addingFriend || isEditor) return;
     const guest = {};
     for (const [k, v] of Object.entries(ed.draft)) guest[k] = typeof v === 'string' ? v.trim() : v;
     const data = friendDataFromGuest(guest);
@@ -2277,7 +2315,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
       return;
     }
     let friendId = patch.friendId || '';
-    if (!friendId) {
+    if (!friendId && !isEditor) {
       const existing = findFriendForGuest(friends, patch);
       if (existing) {
         friendId = existing.id;
@@ -2346,11 +2384,11 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     }
     // The Friends sync reads the main list, so the second version's imports
     // stay off the Friends page until they're on the real list.
-    if (newContacts.length === 0 || !isMain) return;
+    if (newContacts.length === 0 || !isMain || isEditor) return;
     // Imported guests go on the Friends page too, matched to anyone already
     // there. Saved first, so a failed friend write never loses the import.
     try {
-      const { created, linked } = await syncWeddingGuestsToFriends(user.uid, { onlyIds: newContacts.map((c) => c.id) });
+      const { created, linked } = await syncWeddingGuestsToFriends(user.uid, { onlyIds: newContacts.map((c) => c.id), where: space.path });
       if (linked) setFriendSyncMsg(friendSyncSummary(created, linked));
     } catch (err) {
       console.error('Imported guests → Friends failed:', err);
@@ -2542,7 +2580,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         <button className={styles.toolButton} type="button" onClick={openCategoryEditor}>Edit categories</button>
         <button className={styles.toolButton} type="button" onClick={openNewContact}>+ Guest</button>
         <button className={styles.toolButton} type="button" onClick={openImport}>+ Paste from sheet</button>
-        <button className={styles.toolButton} type="button" onClick={autoMatchFriends}>Auto-match Friends</button>
+        {!isEditor && <button className={styles.toolButton} type="button" onClick={autoMatchFriends}>Auto-match Friends</button>}
         <button
           className={styles.toolButton}
           type="button"
@@ -2944,7 +2982,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               )}
               <div className={styles.contactGrid}>
                 {CONTACT_FORM_FIELDS.map(renderDraftField)}
-                <label className={`${styles.contactField} ${styles.contactWide}`}>
+                {!isEditor && <label className={`${styles.contactField} ${styles.contactWide}`}>
                   <span className={styles.contactLabel}>Friend</span>
                   <select className={styles.contactInput} value={editing.draft.friendId} onChange={(e) => setDraftField('friendId', e.target.value)}>
                     <option value="">{editing.id === null ? '— Add to Friends —' : '— None —'}</option>
@@ -2964,7 +3002,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                       title="Make a Friends contact from this guest (or link the one that matches) and open it"
                     >{addingFriend ? 'Adding…' : '＋ Add to Friends'}</button>
                   )}
-                </label>
+                </label>}
               </div>
               {renderPartyPanel()}
               {draftDatalists}
@@ -3437,6 +3475,8 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                           <option value="">— None —</option>
                           {DESTINATION_OPTIONS.map((g) => <option key={g} value={g}>{g}</option>)}
                         </select>
+                      ) : col.key === 'friend' && isEditor ? (
+                        <span style={{ fontSize: '0.85rem', padding: '0 0.45rem' }}>{friendsById.get(c.friendId)?.name || ''}</span>
                       ) : col.key === 'friend' ? (
                         <select
                           className={styles.cellSelect}
@@ -3477,11 +3517,26 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
    rather than one long page because you open the page for one or the other,
    never both. The choice rides in the URL the way Plans does it, so a link to
    the checklist is a link to the checklist. */
+/* The page works on one wedding (lib/weddingSpaceCore.js): the owner's own,
+   or one shared with whoever is signed in. It waits for that to be worked out
+   rather than flash an empty wedding. */
 export function WeddingPage() {
+  return (
+    <WeddingSpaceProvider fallback={<div className={styles.page}><p className={styles.subtitle} data-testid="wedding-space-loading">Loading the wedding…</p></div>}>
+      <WeddingPageInner />
+    </WeddingSpaceProvider>
+  );
+}
+
+function WeddingPageInner() {
   const { user } = useAuth();
+  const space = useWeddingSpace();
+  // Someone the wedding is shared with: everything but the owner's own Friends list.
+  const isEditor = space?.role === 'editor';
   const [searchParams, setSearchParams] = useSearchParams();
   const rawView = searchParams.get('view');
-  const view = ['checklist', 'timeline', 'calendar', 'venues', 'questions', 'locations', 'budget', 'friends'].includes(rawView) ? rawView : 'guests';
+  const views = ['checklist', 'timeline', 'calendar', 'venues', 'questions', 'locations', 'budget', ...(isEditor ? [] : ['friends'])];
+  const view = views.includes(rawView) ? rawView : 'guests';
   const setView = (v) => setSearchParams(v === 'guests' ? {} : { view: v });
   // Venues has four of its own: the venue table, the hidden venues, the dream-venue list, and the outreach email
   // (`venues=reply` is its old address, still honoured).
@@ -3513,10 +3568,11 @@ export function WeddingPage() {
     </div>
   );
 
-  if (user?.email !== 'baldaufdan@gmail.com') return <Navigate to="/" replace />;
+  if (user?.email !== 'baldaufdan@gmail.com' && !isEditor) return <Navigate to="/" replace />;
 
   return (
     <>
+      <WeddingSharing />
       <div className={styles.subtabBar}>
         <div className={styles.subtabInner}>
           <button
@@ -3559,11 +3615,11 @@ export function WeddingPage() {
             className={view === 'budget' ? styles.subtabActive : styles.subtab}
             onClick={() => setView('budget')}
           >Budget</button>
-          <button
+          {!isEditor && <button
             type="button"
             className={view === 'friends' ? styles.subtabActive : styles.subtab}
             onClick={() => setView('friends')}
-          >Friends not on list</button>
+          >Friends not on list</button>}
         </div>
       </div>
       {view === 'friends' ? <WeddingFriendsNotInvited /> : view === 'locations' ? <WeddingLocations /> : view === 'venues' ? (venuesSub === 'dream' ? <WeddingDreamVenue subnav={venuesSubnav} /> : venuesSub === 'outreach' ? <WeddingVenueReply subnav={venuesSubnav} /> : venuesSub === 'hidden' ? <WeddingVenues key="hidden" subnav={venuesSubnav} hiddenOnly /> : <WeddingVenues key="list" subnav={venuesSubnav} />) : view === 'timeline' ? (

@@ -5,6 +5,7 @@ import { getPinnedTrips, subscribePins, togglePin } from '../pinnedTrips';
 import { usePagePrivacy } from '../lib/pagePrivacyContext';
 import { pageKey } from '../lib/pagePrivacy';
 import styles from './NavBar.module.css';
+import { useSharedWedding } from '../hooks/useSharedWedding';
 
 const OWNER_EMAIL = 'baldaufdan@gmail.com';
 
@@ -27,7 +28,8 @@ const NAV_ITEMS = [
   { to: '/expenses', label: 'Trip Expenses' },
   { to: '/reachout', label: 'Reach Out', ownerOnly: true },
   { to: '/sports', label: 'Sports', ownerOnly: true },
-  { to: '/wedding', label: 'Wedding', ownerOnly: true },
+  // Also shown to anyone the wedding is shared with (useSharedWedding).
+  { to: '/wedding', label: 'Wedding', ownerOnly: true, sharedWedding: true },
   { to: '/travel-list', label: 'Travel List', ownerOnly: true },
   { to: '/pto', label: 'PTO', ownerOnly: true },
   { to: '/holidays', label: 'Holidays', ownerOnly: true },
@@ -48,7 +50,8 @@ export function NavBar() {
   // The owner keeps every link, hidden pages included — otherwise there'd be
   // no way back to a page to turn it visible again.
   const hidden = isOwner || !privatePages ? {} : privatePages;
-  const allowed = (it) => (!it.ownerOnly || isOwner) && !hidden[pageKey(it.to)];
+  const sharedWedding = useSharedWedding() === true;
+  const allowed = (it) => (it.sharedWedding && sharedWedding) || ((!it.ownerOnly || isOwner) && !hidden[pageKey(it.to)]);
   const gearItems = GEAR_ITEMS.filter(allowed);
   const navItems = NAV_ITEMS.filter(allowed);
 

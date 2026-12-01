@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   addCategory, addCategoryBeside, addItem, canAddBeside, canSitBeside, categoryRows, dreamProgress, editItem,
@@ -9,6 +8,7 @@ import {
 } from '../lib/weddingDreamVenue';
 import styles from './WeddingPage.module.css';
 import ds from './WeddingDreamVenue.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 const Icon = ({ children }) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -70,6 +70,7 @@ function InlineText({ value, onSave, onLeaveEmpty, placeholder, multiline = fals
    holds the starting list and the edits. */
 export function WeddingDreamVenue({ subnav }) {
   const { user } = useAuth();
+  const space = useWeddingSpace();
   const [cats, setCats] = useState(() => normalizeDreamVenue(null));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -79,11 +80,11 @@ export function WeddingDreamVenue({ subnav }) {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       setCats(normalizeDreamVenue(snap.data()?.weddingDreamVenue));
       setLoading(false);
     }, () => setLoading(false));
-  }, [user]);
+  }, [user, space.ref]);
 
   const catsRef = useRef(cats);
   useEffect(() => { catsRef.current = cats; }, [cats]);
@@ -93,7 +94,7 @@ export function WeddingDreamVenue({ subnav }) {
     catsRef.current = next;
     setCats(next);
     if (!user) return;
-    setDoc(doc(db, 'users', user.uid), { weddingDreamVenue: { categories: next } }, { merge: true })
+    setDoc(space.ref, { weddingDreamVenue: { categories: next } }, { merge: true })
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

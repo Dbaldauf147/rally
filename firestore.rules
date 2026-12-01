@@ -41,6 +41,54 @@ service cloud.firestore {
         && request.auth.token.email == 'baldaufdan@gmail.com';
     }
 
+    // The shared wedding (src/lib/weddingSpaceCore.js): the wedding tab's data,
+    // moved off the owner's user document so it can be shared without the rest
+    // of it. weddings/{ownerUid}. The owner can do anything; anyone whose
+    // sign-in email is in `editors` can read and edit it, but not change who
+    // owns it or who it's shared with, and not delete it. The guest lists sit
+    // underneath, with the same access.
+    match /weddings/{wid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == wid;
+      }
+      // A verified address only: Rally also takes email + password sign-ups,
+      // and an unverified one could be anybody's address.
+      function editorOf(data) {
+        return request.auth != null
+          && request.auth.token.email != null
+          && request.auth.token.email_verified == true
+          && request.auth.token.email.lower() in data.get('editors', []);
+      }
+      allow read: if isOwner() || (resource != null && editorOf(resource.data));
+      allow create: if isOwner();
+      allow update: if isOwner()
+        || (editorOf(resource.data)
+            && request.resource.data.get('editors', []) == resource.data.get('editors', [])
+            && request.resource.data.get('owner', '') == resource.data.get('owner', '')
+            && request.resource.data.get('ownerEmail', '') == resource.data.get('ownerEmail', ''));
+      allow delete: if isOwner();
+
+      match /{sub}/{id} {
+        allow read, write: if isOwner()
+          || editorOf(get(/databases/$(database)/documents/weddings/$(wid)).data);
+      }
+    }
+
+    // How someone finds the wedding shared with them: weddingShares/{their
+    // email, lower-case} = { weddingId, owner }. Readable only by the person
+    // that address belongs to (verified); written only by the wedding's owner.
+    match /weddingShares/{email} {
+      allow read: if request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == email;
+      allow create, update: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.weddingId == request.auth.uid
+        && (resource == null || resource.data.owner == request.auth.uid);
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+
     // Users: only the owner can read/write their own data.
     // The admin (by email) can read every user doc to power the admin page.
     match /users/{userId} {

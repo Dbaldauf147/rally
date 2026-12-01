@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePagePrivacy } from '../lib/pagePrivacyContext';
 import { pageKey } from '../lib/pagePrivacy';
 import styles from './BottomTabBar.module.css';
+import { useSharedWedding } from '../hooks/useSharedWedding';
 
 const OWNER_EMAIL = 'baldaufdan@gmail.com';
 
@@ -46,6 +47,9 @@ export function BottomTabBar() {
   // The owner sees every tab, including the ones they've hidden — that's how
   // they get back to a page to unhide it.
   const hiddenPages = isOwner || !privatePages ? {} : privatePages;
+  // Someone the wedding is shared with gets its tab too (useSharedWedding).
+  const sharedLook = useSharedWedding();
+  const sharedWedding = !isOwner && sharedLook === true;
 
   useEffect(() => {
     document.body.classList.add('has-tabbar');
@@ -64,6 +68,7 @@ export function BottomTabBar() {
     { to: '/friends', label: 'Friends', icon: icons.friends },
     { to: '/expenses', label: 'Trip Expenses', icon: icons.expenses },
     { to: '/recurring', label: 'Recurring', icon: icons.repeating },
+    ...(sharedWedding ? [{ to: '/wedding', label: 'Wedding', icon: icons.wedding, shared: true }] : []),
     ...(isOwner ? [
       { to: '/wedding', label: 'Wedding', icon: icons.wedding },
       { to: '/travel-list', label: 'Travel List', icon: icons.travel },
@@ -80,7 +85,7 @@ export function BottomTabBar() {
   ] : [];
   // A page the owner has hidden shouldn't leave a tab behind that only leads to
   // "not available" — and the label alone would give away what's there.
-  const visible = (items) => items.filter(i => !hiddenPages[pageKey(i.to)]);
+  const visible = (items) => items.filter(i => i.shared || !hiddenPages[pageKey(i.to)]);
   const moreRoutes = [...visible(moreItems), ...visible(settingsItems)].map(i => i.to);
   const moreActive = moreOpen || moreRoutes.includes(location.pathname);
 

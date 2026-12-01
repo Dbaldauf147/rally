@@ -1,9 +1,10 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocFromServer, getDocsFromServer, runTransaction, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   mergeGuestList, checkRemovals, touchedIds, planGuestDocWrites, saveSteps, validGuestId,
   migrationBlocker, sameGuests, GUEST_COLLECTIONS, STORE_FLAG, usesGuestDocs,
 } from './weddingGuestSave';
+import { MOVED_FLAG, WEDDINGS } from './weddingSpaceCore';
 
 /* The one way a guest list is written.
 
@@ -29,11 +30,23 @@ import {
 
    A transaction needs the server — offline, this fails and says so.
    Returns the lists as written (the array copy), by key. */
-export const guestsCollection = (uid, key) => collection(db, 'users', uid, GUEST_COLLECTIONS[key]);
-const guestRef = (uid, key, id) => doc(db, 'users', uid, GUEST_COLLECTIONS[key], id);
+// Where a wedding lives (lib/weddingSpaceCore.js): every function here takes
+// either a path — ['weddings', id] for the shared wedding, ['users', uid]
+// before it moved — or, as before, a bare uid meaning that user's document.
+export const weddingBase = (where) => (Array.isArray(where) ? where : ['users', where]);
+export const guestsCollection = (where, key) => collection(db, ...weddingBase(where), GUEST_COLLECTIONS[key]);
+const guestRef = (where, key, id) => doc(db, ...weddingBase(where), GUEST_COLLECTIONS[key], id);
+
+/* Where this user's own wedding is now: their shared wedding once it has
+   moved, their user document until then. For code that only knows a uid
+   (the Friends page acting on the user's own guests). */
+export async function ownWeddingPath(uid) {
+  const data = (await getDoc(doc(db, 'users', uid))).data() || {};
+  return data[MOVED_FLAG] ? [WEDDINGS, uid] : ['users', uid];
+}
 
 async function commit(uid, resolve) {
-  const ref = doc(db, 'users', uid);
+  const ref = doc(db, ...weddingBase(uid));
   return runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const data = snap.exists() ? snap.data() : {};
@@ -101,7 +114,7 @@ export async function saveGuestLists(uid, lists, { extra = {} } = {}) {
    database rules for the new location haven't been published yet
    (firestore.rules): that reads as { moved: false, reason: 'rules' }. */
 export async function moveGuestListsToDocuments(uid) {
-  const ref = doc(db, 'users', uid);
+  const ref = doc(db, ...weddingBase(uid));
   const snap = await getDocFromServer(ref);
   const data = snap.exists() ? snap.data() : {};
   if (usesGuestDocs(data)) return { moved: false, reason: 'already' };
@@ -143,4 +156,4 @@ export async function moveGuestListsToDocuments(uid) {
 
 /* Brings the array copy back in line with the guest documents. The documents
    are the list; the copy is only ever corrected from them. */
-export const repairGuestListCopy = (uid, key, guests) => setDoc(doc(db, 'users', uid), { [key]: guests }, { merge: true });
+export const repairGuestListCopy = (uid, key, guests) => setDoc(doc(db, ...weddingBase(uid)), { [key]: guests }, { merge: true });
