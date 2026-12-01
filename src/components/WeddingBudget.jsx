@@ -1,7 +1,8 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
+import { saveWeddingFields } from '../lib/weddingSpace';
 import {
   normalizePlan, seedCategories, newId, categoryPct, totalPct, contributorTotals, effectiveTotal,
   amountFor, pctFromAmount, setCategoryPct, scaleTo100, parseMoney, parsePct, formatMoney, formatPct, roundPct,
@@ -48,7 +49,24 @@ function usePlan(ref) {
   const syncedEdits = useRef(0);
   const appliedJson = useRef(null);
   const writeTimer = useRef(null);
+  // The stored value this screen was last built on: a save replays only its
+  // own changes onto what's stored now (saveWeddingFields), so the other
+  // person's edits made meanwhile aren't overwritten.
+  const serverBase = useRef(undefined);
   const pendingWrite = useRef(null);
+
+  // After a save lands with nothing newer waiting: show what was actually
+  // stored (it may hold the other person's changes too), and build on it.
+  const adoptWritten = useCallback((written) => {
+    if (!written) return;
+    const v = normalizePlan(written?.[FIELD] ?? null);
+    serverBase.current = v;
+    const json = JSON.stringify(v);
+    if (json === appliedJson.current) return;
+    appliedJson.current = json;
+    setPlan(v);
+    try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
+  }, []);
 
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
@@ -56,13 +74,16 @@ function usePlan(ref) {
     if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(ref, { [FIELD]: next }, { merge: true })
+    saveWeddingFields(ref, { [FIELD]: next }, serverBase.current === undefined ? {} : { [FIELD]: serverBase.current })
       .catch(() => {}) // offline: the local cache still holds the edit
-      .then(() => {
+      .then((written) => {
         syncedEdits.current = Math.max(syncedEdits.current, version);
-        if (syncedEdits.current === localEdits.current) setSaved(true);
+        if (syncedEdits.current === localEdits.current) {
+          setSaved(true);
+          adoptWritten(written);
+        }
       });
-  }, [ref]);
+  }, [ref, adoptWritten]);
 
   useEffect(() => {
     if (!ref) return;
@@ -84,6 +105,7 @@ function usePlan(ref) {
       // appliedJson and is dropped below.
       if (localEdits.current !== syncedEdits.current) return; // unsent edit wins
       const remote = normalizePlan(snap.exists() ? snap.data()?.[FIELD] : null);
+      serverBase.current = remote;
       const json = JSON.stringify(remote);
       if (json === appliedJson.current) return;
       appliedJson.current = json;

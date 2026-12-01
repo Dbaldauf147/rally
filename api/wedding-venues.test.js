@@ -34,6 +34,16 @@ const db = {
     },
     delete: async () => { docs.delete(path); },
   }),
+  // Reads, then the writes, applied together — as Firestore's would be.
+  runTransaction: async (fn) => {
+    const writes = [];
+    const out = await fn({
+      get: (ref) => ref.get(),
+      set: (ref, data, opts) => { writes.push(() => ref.set(data, opts)); },
+    });
+    for (const w of writes) await w();
+    return out;
+  },
 };
 
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));

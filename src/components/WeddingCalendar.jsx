@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   EVENT_KINDS, calendarEntries, dayLabel, entriesByDay, formatTime, monthGrid, monthLabel, newEventId,
@@ -10,6 +10,7 @@ import { normalizeVenue } from '../lib/weddingVenues';
 import styles from './WeddingPage.module.css';
 import cs from './WeddingCalendar.module.css';
 import { useWeddingSpace } from '../hooks/useWeddingSpace';
+import { saveWeddingFields } from '../lib/weddingSpace';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MAX_CHIPS = 3;
@@ -49,11 +50,20 @@ export function WeddingCalendar({ onOpenTab }) {
   const [show, setShow] = useState({ timeline: true, venues: true });
   const [draft, setDraft] = useState(null); // the event being added or edited
 
+  // What this screen was built on, as of the last snapshot: a save replays only
+  // its own changes onto what's stored now, so the other person's edits stay.
+  const seen = useRef({});
+  const calRef = useRef(calendar);
+  useEffect(() => { calRef.current = calendar; }, [calendar]);
+
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
-      setCalendar(normalizeCalendar(data.weddingCalendar));
+      const cal = normalizeCalendar(data.weddingCalendar);
+      seen.current = { weddingCalendar: cal };
+      calRef.current = cal;
+      setCalendar(cal);
       setTimeline(data.weddingTimeline ? normalizeTimeline(data.weddingTimeline) : seedTimeline());
       setVenues(Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : []);
       const q = data.weddingBudgetPlan?.venueQuotes;
@@ -62,15 +72,13 @@ export function WeddingCalendar({ onOpenTab }) {
     }, () => setLoading(false));
   }, [user, space.ref]);
 
-  const calRef = useRef(calendar);
-  useEffect(() => { calRef.current = calendar; }, [calendar]);
   const save = (change) => {
     const next = change(calRef.current);
     if (next === calRef.current) return;
     calRef.current = next;
     setCalendar(next);
     if (!user) return;
-    setDoc(space.ref, { weddingCalendar: next }, { merge: true })
+    saveWeddingFields(space.ref, { weddingCalendar: next }, seen.current)
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

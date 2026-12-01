@@ -99,3 +99,82 @@ export function stableJson(v) {
   }
   return JSON.stringify(v ?? null);
 }
+
+/* ── Two people editing at once ──
+
+   Most of the wedding's fields (venues, checklist, timeline, budget, …) are
+   saved whole. With two people working on it, a page saving the whole list
+   it has would wipe out whatever the other person saved a moment before. So
+   a save says what it started from (`base` — the value its screen was built
+   on) and what it wants (`next`), and only its own changes are replayed on
+   what's stored now (`current`):
+
+     • anything it didn't touch is left as stored — including what the other
+       person changed;
+     • in a list of items with ids (venues, tasks, events…), its additions,
+       removals and edits apply item by item and field by field; items the
+       other person added stay, and ones they removed stay removed;
+     • in a list of plain values (group names), its additions and removals
+       apply; the other person's stay;
+     • when both changed the very same value, this save's wins.
+
+   When nothing else changed since `base` — the usual case — the result is
+   exactly `next`. */
+const eq = (a, b) => stableJson(a) === stableJson(b);
+const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v) && typeof v.toMillis !== 'function';
+const hasId = (v) => isPlain(v) && v.id !== undefined && v.id !== null && v.id !== '';
+const idKey = (v) => String(v.id);
+
+function mergeIdList(base, next, current) {
+  const B = new Map(base.filter(hasId).map((v) => [idKey(v), v]));
+  const N = new Set(next.filter(hasId).map(idKey));
+  const C = new Map(current.filter(hasId).map((v) => [idKey(v), v]));
+  const out = [];
+  for (const n of next) {
+    if (!hasId(n)) { out.push(n); continue; }
+    const id = idKey(n);
+    if (!B.has(id)) { out.push(C.has(id) ? merge3(undefined, n, C.get(id)) : n); continue; } // mine, new
+    if (!C.has(id)) continue; // removed by someone else meanwhile: stays removed
+    out.push(merge3(B.get(id), n, C.get(id)));
+  }
+  for (const c of current) {
+    if (!hasId(c)) continue;
+    const id = idKey(c);
+    if (N.has(id) || B.has(id)) continue; // mine already, or removed by me
+    out.push(c); // added by someone else meanwhile
+  }
+  return out;
+}
+
+function mergeValueList(base, next, current) {
+  const key = (v) => stableJson(v);
+  const B = new Set(base.map(key));
+  const C = new Set(current.map(key));
+  const out = next.filter((v) => !B.has(key(v)) || C.has(key(v))); // keep mine, drop what others removed
+  const have = new Set(out.map(key));
+  for (const c of current) if (!B.has(key(c)) && !have.has(key(c))) { out.push(c); have.add(key(c)); }
+  return out;
+}
+
+export function merge3(base, next, current) {
+  if (eq(base, next)) return current === undefined ? next : current; // this save didn't touch it
+  if (current === undefined || current === null || eq(base, current)) return next; // nobody else did
+  if (Array.isArray(next) && Array.isArray(current)) {
+    const b = Array.isArray(base) ? base : [];
+    const idList = [...next, ...current].some(hasId) && [...next, ...current].every((v) => hasId(v) || !isPlain(v));
+    if (idList) return mergeIdList(b, next, current);
+    if ([...b, ...next, ...current].every((v) => v === null || typeof v !== 'object')) return mergeValueList(b, next, current);
+    return next;
+  }
+  if (isPlain(next) && isPlain(current)) {
+    const b = isPlain(base) ? base : {};
+    const out = {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(next), ...Object.keys(current)])) {
+      if (k in b && !(k in next)) continue; // removed by this save
+      const v = k in next ? merge3(b[k], next[k], current[k]) : current[k];
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  return next;
+}

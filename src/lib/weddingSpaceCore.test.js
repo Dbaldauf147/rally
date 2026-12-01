@@ -60,3 +60,58 @@ describe('stableJson', () => {
     expect(stableJson({ a: 1 })).not.toBe(stableJson({ a: 2 }));
   });
 });
+
+import { merge3 } from './weddingSpaceCore';
+
+describe('merge3 — two people saving at once', () => {
+  const v = (id, extra = {}) => ({ id, name: id.toUpperCase(), status: 'Researching', ...extra });
+
+  it('is exactly the save when nobody else changed anything', () => {
+    const base = [v('a'), v('b')];
+    const next = [v('b'), v('a', { status: 'Toured' })];
+    expect(merge3(base, next, base)).toEqual(next);
+  });
+
+  it('keeps a venue the other person added while I edited another', () => {
+    const base = [v('a'), v('b')];
+    const mine = [v('a', { status: 'Toured' }), v('b')];
+    const theirs = [v('a'), v('b'), v('c')];
+    expect(merge3(base, mine, theirs)).toEqual([v('a', { status: 'Toured' }), v('b'), v('c')]);
+  });
+
+  it('merges edits to the same venue field by field; the same field: the later save wins', () => {
+    const base = [v('a', { notes: '', price: 1 })];
+    const mine = [v('a', { notes: 'nice', price: 2 })];
+    const theirs = [v('a', { notes: '', price: 1, status: 'Inquired' })];
+    expect(merge3(base, mine, theirs)).toEqual([v('a', { notes: 'nice', price: 2, status: 'Inquired' })]);
+    expect(merge3(base, mine, [v('a', { notes: 'theirs', price: 1 })])[0].notes).toBe('nice');
+  });
+
+  it('removals: mine apply, theirs stay applied, and a venue I never touched isn’t resurrected', () => {
+    const base = [v('a'), v('b'), v('c')];
+    expect(merge3(base, [v('a'), v('c')], [v('a'), v('b'), v('c'), v('d')]).map((x) => x.id)).toEqual(['a', 'c', 'd']);
+    expect(merge3(base, [v('a', { status: 'Toured' }), v('b'), v('c')], [v('a'), v('c')]).map((x) => x.id)).toEqual(['a', 'c']);
+  });
+
+  it('nested lists with ids (checklist phases → tasks) merge all the way down', () => {
+    const base = { phases: [{ id: 'p1', tasks: [{ id: 't1', done: false }, { id: 't2', done: false }] }] };
+    const mine = { phases: [{ id: 'p1', tasks: [{ id: 't1', done: true }, { id: 't2', done: false }] }] };
+    const theirs = { phases: [{ id: 'p1', tasks: [{ id: 't1', done: false }, { id: 't2', done: true }, { id: 't3', done: false }] }] };
+    expect(merge3(base, mine, theirs)).toEqual({ phases: [{ id: 'p1', tasks: [{ id: 't1', done: true }, { id: 't2', done: true }, { id: 't3', done: false }] }] });
+  });
+
+  it('lists of names: both people’s additions and removals apply', () => {
+    expect(merge3(['Family', 'Work'], ['Family', 'Work', 'College'], ['Family', 'Neighbors'])).toEqual(['Family', 'College', 'Neighbors']);
+  });
+
+  it('maps: keys I removed go, keys they added stay', () => {
+    expect(merge3({ a: 1, b: 2 }, { a: 1 }, { a: 1, b: 2, c: 3 })).toEqual({ a: 1, c: 3 });
+    expect(merge3({ a: 1 }, { a: 5 }, { a: 1, z: 9 })).toEqual({ a: 5, z: 9 });
+  });
+
+  it('a field never stored yet, or no base: the save as given', () => {
+    expect(merge3({ seeded: true }, { seeded: true, x: 1 }, undefined)).toEqual({ seeded: true, x: 1 });
+    // Created by both at once: both people's values kept.
+    expect(merge3(undefined, [1], [2])).toEqual([1, 2]);
+  });
+});

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
+import { saveWeddingFields } from '../lib/weddingSpace';
 import {
   normalizeTimeline, seedTimeline, groupByMonth, itemDate, daysUntil, relativeLabel,
   splitDays, joinDays, nextItem, isOverdue, addItem, updateItem, removeItem, setDate, localToday,
@@ -29,7 +30,24 @@ function useTimeline(ref) {
   const syncedEdits = useRef(0);
   const appliedJson = useRef(null);
   const writeTimer = useRef(null);
+  // The stored value this screen was last built on: a save replays only its
+  // own changes onto what's stored now (saveWeddingFields), so the other
+  // person's edits made meanwhile aren't overwritten.
+  const serverBase = useRef(undefined);
   const pendingWrite = useRef(null);
+
+  // After a save lands with nothing newer waiting: show what was actually
+  // stored (it may hold the other person's changes too), and build on it.
+  const adoptWritten = useCallback((written) => {
+    if (!written) return;
+    const v = (written?.weddingTimeline ? normalizeTimeline(written.weddingTimeline) : seedTimeline());
+    serverBase.current = v;
+    const json = JSON.stringify(v);
+    if (json === appliedJson.current) return;
+    appliedJson.current = json;
+    setTimeline(v);
+    try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
+  }, []);
 
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
@@ -37,10 +55,13 @@ function useTimeline(ref) {
     if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(ref, { weddingTimeline: next }, { merge: true })
+    saveWeddingFields(ref, { weddingTimeline: next }, serverBase.current === undefined ? {} : { weddingTimeline: serverBase.current })
       .catch(() => {}) // offline: the local cache still holds the edit
-      .then(() => { syncedEdits.current = Math.max(syncedEdits.current, version); });
-  }, [ref]);
+      .then((written) => {
+        syncedEdits.current = Math.max(syncedEdits.current, version);
+        if (syncedEdits.current === localEdits.current) adoptWritten(written);
+      });
+  }, [ref, adoptWritten]);
 
   useEffect(() => {
     if (!ref) return undefined;
@@ -51,6 +72,7 @@ function useTimeline(ref) {
       const stored = snap.exists() ? snap.data()?.weddingTimeline : null;
       // Nothing saved yet reads as the draft; it's only written once edited.
       const remote = stored ? normalizeTimeline(stored) : seedTimeline();
+      serverBase.current = remote;
       const json = JSON.stringify(remote);
       if (json === appliedJson.current) return;
       appliedJson.current = json;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { deleteField, onSnapshot, setDoc } from 'firebase/firestore';
+import { deleteField, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeVenue } from '../lib/weddingVenues';
 import {
@@ -11,6 +11,7 @@ import {
 import page from './WeddingPage.module.css';
 import styles from './WeddingVenueQuestions.module.css';
 import { useWeddingSpace } from '../hooks/useWeddingSpace';
+import { saveWeddingFields } from '../lib/weddingSpace';
 
 // The venue last open here, so the tab comes back to it on this device.
 const LAST_VENUE_KEY = 'rally.weddingQuestions.venue';
@@ -103,6 +104,10 @@ function QuestionEditor({ question, category, onSave, onCancel, onReset }) {
 export function WeddingVenueQuestions({ onOpenVenues }) {
   const { user } = useAuth();
   const space = useWeddingSpace();
+  // What this screen was built on, as of the last snapshot: a save replays only
+  // its own changes onto what's stored now, so the other person's edits stay.
+  const seen = useRef({});
+
   const [searchParams, setSearchParams] = useSearchParams();
   const [venues, setVenues] = useState([]);
   const [state, setState] = useState(() => normalizeQuestionState(null));
@@ -114,26 +119,29 @@ export function WeddingVenueQuestions({ onOpenVenues }) {
   const [typingId, setTypingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [draftCategory, setDraftCategory] = useState(CUSTOM_CATEGORY);
+  // The latest state for a save that fires after a wait (a notes box's timer).
+  const stateRef = useRef(state);
+  useEffect(() => { stateRef.current = state; }, [state]);
 
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       setVenues(Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : []);
-      setState(normalizeQuestionState(data[QUESTIONS_FIELD]));
+      const st = normalizeQuestionState(data[QUESTIONS_FIELD]);
+      seen.current = { [QUESTIONS_FIELD]: st };
+      stateRef.current = st;
+      setState(st);
       setLoading(false);
     }, () => setLoading(false));
   }, [user, space.ref]);
 
-  // The latest state for a save that fires after a wait (a notes box's timer).
-  const stateRef = useRef(state);
-  useEffect(() => { stateRef.current = state; }, [state]);
 
   const write = (next, patch) => {
     stateRef.current = next;
     setState(next);
     if (!user) return;
-    setDoc(space.ref, patch, { merge: true })
+    saveWeddingFields(space.ref, patch, seen.current)
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

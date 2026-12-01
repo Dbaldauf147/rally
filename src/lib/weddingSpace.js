@@ -6,7 +6,7 @@ import {
 import { db } from '../firebase';
 import { GUEST_COLLECTIONS, STORE_FLAG } from './weddingGuestSave';
 import {
-  WEDDINGS, MOVED_FLAG, weddingFieldsOf, hasWeddingData, pickSpace, normEmail, cleanEditors, stableJson,
+  WEDDINGS, MOVED_FLAG, weddingFieldsOf, hasWeddingData, pickSpace, normEmail, cleanEditors, stableJson, merge3,
 } from './weddingSpaceCore';
 
 import { OWNER_EMAIL } from './pagePrivacy';
@@ -23,7 +23,9 @@ const rememberedShared = (uid) => {
   try { return localStorage.getItem(SHARED_KEY(uid)) || ''; } catch { return ''; }
 };
 
-/* The wedding shared with this person, by their (verified) email: its id, or ''. */
+/* The wedding shared with this person, by their (verified) email: its id,
+   '' when there's definitely none, or null when it couldn't be checked and
+   nothing is remembered (offline on a new device) — not the same as none. */
 async function sharedWeddingId(user) {
   const email = normEmail(user?.email);
   if (!email || !user.emailVerified) return '';
@@ -34,7 +36,7 @@ async function sharedWeddingId(user) {
     return id;
   } catch {
     // Offline, or the rules aren't published: go by what we last knew.
-    return rememberedShared(user.uid);
+    return rememberedShared(user.uid) || null;
   }
 }
 
@@ -106,7 +108,22 @@ export async function resolveWeddingSpace(user, { move = true } = {}) {
   const uid = user.uid;
   let own = {};
   try { own = (await getDoc(doc(db, 'users', uid))).data() || {}; } catch { own = {}; }
-  if (!own[MOVED_FLAG] && move && hasWeddingData(own)) {
+  // A wedding shared with this person comes first: someone opening the one
+  // they were invited to must never end up in an empty one of their own —
+  // nor have a stray wedding field on their own account moved into one.
+  let sharedKnown = true;
+  if (!own[MOVED_FLAG]) {
+    const sharedId = await sharedWeddingId(user);
+    if (sharedId && sharedId !== uid) {
+      const space = pickSpace(uid, {}, sharedId);
+      return { ...space, ref: doc(db, ...space.path) };
+    }
+    sharedKnown = sharedId !== null;
+  }
+  // Moving a wedding is only ever its owner's first visit — the account it
+  // was built on — and only once it's certain nothing is shared with them.
+  const isWeddingOwner = Object.prototype.hasOwnProperty.call(INITIAL_EDITORS, normEmail(user.email));
+  if (!own[MOVED_FLAG] && move && sharedKnown && isWeddingOwner && hasWeddingData(own)) {
     const r = await moveWeddingToSpace(user);
     if (r.moved) {
       own = { ...own, [MOVED_FLAG]: `${WEDDINGS}/${uid}` };
@@ -115,8 +132,7 @@ export async function resolveWeddingSpace(user, { move = true } = {}) {
     }
     else if (!['rules', 'empty', 'already', 'offline'].includes(r.reason)) console.warn('Wedding not moved to its shared space:', r.reason);
   }
-  const sharedId = own[MOVED_FLAG] ? '' : await sharedWeddingId(user);
-  const space = pickSpace(uid, own, sharedId);
+  const space = pickSpace(uid, own, '');
   return { ...space, ref: doc(db, ...space.path) };
 }
 
@@ -129,4 +145,31 @@ export async function setWeddingEditors(user, emails, previous = []) {
   for (const e of next) await setDoc(doc(db, 'weddingShares', e), { weddingId: uid, owner: uid, ownerEmail: normEmail(user.email), at: serverTimestamp() });
   for (const e of cleanEditors(previous)) if (!next.includes(e)) await deleteDoc(doc(db, 'weddingShares', e)).catch(() => {});
   return next;
+}
+
+/* Saves wedding fields without wiping out what someone else saved meanwhile
+   (merge3, weddingSpaceCore.js). `patch` is { field: value as wanted };
+   `base` is { field: the value the screen was built on }. Each field in
+   `base` is merged into what's stored now, in one transaction; a field with
+   no base is written as given. Offline (a transaction needs the server) it
+   falls back to a plain write, as before, which the local cache holds until
+   it can be sent. Returns what was written. */
+export async function saveWeddingFields(ref, patch, base = {}) {
+  try {
+    return await runTransaction(db, async (tx) => {
+      const current = (await tx.get(ref)).data() || {};
+      const out = {};
+      for (const [k, v] of Object.entries(patch)) {
+        out[k] = Object.prototype.hasOwnProperty.call(base, k) ? merge3(base[k], v, current[k]) : v;
+      }
+      // Each field replaced whole: the merge above already decided its contents,
+      // and a deep merge here would bring back keys this save removed.
+      tx.set(ref, out, { mergeFields: Object.keys(out) });
+      return out;
+    });
+  } catch (err) {
+    if (err?.code !== 'unavailable' && err?.code !== 'failed-precondition') throw err;
+    await setDoc(ref, patch, { merge: true });
+    return patch;
+  }
 }
