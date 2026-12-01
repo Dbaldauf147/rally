@@ -271,9 +271,18 @@ describe('emailed copies', () => {
     expect(sent[0].html).toContain('Guest list: 3 guests');
   });
 
-  it('never to an address it can’t trust, and says when email isn’t set up or fails', async () => {
+  it('an unverified sign-in address still gets its own copy — never one from the request', async () => {
+    mailOn = true;
     docs.set('users/u1', wedding());
     tokenClaims = { email: 'dan@example.com', email_verified: false };
+    const res = await call({ action: 'email', to: 'someone-else@example.com' });
+    expect(res.body).toEqual({ sent: true, to: 'dan@example.com' });
+    expect(sent.map((m) => m.to)).toEqual(['dan@example.com']);
+  });
+
+  it('says when there’s no address, email isn’t set up, or the send fails', async () => {
+    docs.set('users/u1', wedding());
+    tokenClaims = {};
     mailOn = true;
     expect((await call({ action: 'email' })).code).toBe(400);
     tokenClaims = { email: 'dan@example.com', email_verified: true };
