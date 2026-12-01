@@ -8,6 +8,9 @@
 // on the event. Joanne, Mom and Dad are always on the list; anyone added on
 // top of them is kept on the owner's user doc:
 //   giftPeople: { [eventId]: [name…] }
+// and so is the tag from a name to a Friends contact, for a name the list
+// can't place on its own:
+//   giftFriendLinks: { [name]: friendId }
 
 // The people the owner buys for every year, whatever the draw: they lead the
 // list on every event and can't be taken off it. `relation` is how the list
@@ -49,11 +52,44 @@ export function giftPeople(saved) {
 export const extraGiftPeople = (list) => giftPeople(list).filter((n) => !isAlwaysGiftPerson(n));
 
 /**
- * The Friends contact for a person: by email first, then by a name only one
- * contact has. A one-word name with no exact match falls back to the only
- * contact with that first name, so "Joanne" finds "Joanne (Joo Yeon) Seo".
+ * The key a person is tagged under: their name, or their email when they have
+ * no name — tidied and lower-cased, so the tag survives a change of capitals.
  */
-export function findFriend(friends, person) {
+export const giftLinkKey = (person) => norm(person?.name) || norm(person?.email);
+
+/**
+ * The saved tags, tidied: { [giftLinkKey]: friendId }. A tag is the owner
+ * saying "this name is that Friends contact", for a name the matching below
+ * can't place. Kept on the owner's user doc as `giftFriendLinks`, one map for
+ * every event — Mom is the same contact whichever list she is on.
+ */
+export function giftFriendLinks(saved) {
+  const out = {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [k, v] of Object.entries(saved)) {
+    const key = norm(k);
+    const id = typeof v === 'string' ? v.trim() : '';
+    if (key && id) out[key] = id;
+  }
+  return out;
+}
+
+/** The friend a person is tagged to, or null — also when that contact is gone. */
+export function taggedFriend(friends, person, links) {
+  const id = giftFriendLinks(links)[giftLinkKey(person)];
+  if (!id) return null;
+  return (Array.isArray(friends) ? friends : []).find((f) => f && typeof f === 'object' && f.id === id) || null;
+}
+
+/**
+ * The Friends contact for a person: the one they are tagged to (`links`, see
+ * giftFriendLinks) if any, then by email, then by a name only one contact
+ * has. A one-word name with no exact match falls back to the only contact
+ * with that first name, so "Joanne" finds "Joanne (Joo Yeon) Seo".
+ */
+export function findFriend(friends, person, links) {
+  const tagged = taggedFriend(friends, person, links);
+  if (tagged) return tagged;
   const list = (Array.isArray(friends) ? friends : []).filter((f) => f && typeof f === 'object');
   const email = norm(person?.email);
   if (email) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, giftIdeasOf, myPick, linkify } from './gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify } from './gifts';
 
 const friends = [
   { id: 'f1', name: 'Sally Baldauf', email: 'sally@x.com', giftIdeas: ['  Garden gloves ', '', 'Tea'] },
@@ -105,5 +105,29 @@ describe('generic gift ideas', () => {
   it('clips a very long idea', async () => {
     const { cleanGenericIdea, MAX_GENERIC_IDEA_TEXT } = await import('./gifts');
     expect(cleanGenericIdea('x'.repeat(1000))).toHaveLength(MAX_GENERIC_IDEA_TEXT);
+  });
+});
+
+describe('tagging a name to a friend', () => {
+  const list = [{ id: 'm', name: 'Mom' }, { id: 's', name: 'Sally Baldauf' }, { id: 'j', name: 'Jo Seo', email: 'jo@x.com' }];
+  it('keys a person by name, then email', () => {
+    expect(giftLinkKey({ name: '  Sally   Baldauf ' })).toBe('sally baldauf');
+    expect(giftLinkKey({ name: '', email: 'A@x.com' })).toBe('a@x.com');
+    expect(giftLinkKey(null)).toBe('');
+  });
+  it('tidies the saved map', () => {
+    expect(giftFriendLinks({ ' Sally Baldauf': 'm', joanne: '', x: 3 })).toEqual({ 'sally baldauf': 'm' });
+    expect(giftFriendLinks(['a'])).toEqual({});
+    expect(giftFriendLinks(null)).toEqual({});
+  });
+  it('a tag wins over the name and email match', () => {
+    expect(findFriend(list, { name: 'Sally Baldauf' }, { 'sally baldauf': 'm' }).id).toBe('m');
+    expect(findFriend(list, { name: 'Joanne' }, { joanne: 'j' }).id).toBe('j');
+    expect(taggedFriend(list, { name: 'Joanne' }, { joanne: 'j' }).id).toBe('j');
+  });
+  it('a tag to a contact that is gone falls back to matching', () => {
+    expect(findFriend(list, { name: 'Sally Baldauf' }, { 'sally baldauf': 'gone' }).id).toBe('s');
+    expect(taggedFriend(list, { name: 'Sally Baldauf' }, { 'sally baldauf': 'gone' })).toBeNull();
+    expect(findFriend(list, { name: 'Joanne' }, { joanne: 'gone' })).toBeNull();
   });
 });

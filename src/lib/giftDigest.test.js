@@ -55,4 +55,10 @@ describe('secretSantaGifts', () => {
     expect(run({ events: [{ ...xmas, cancelled: true }, { ...xmas, id: 'e2', secretSanta: null }] })).toEqual([]);
     expect(run({ events: null, userDoc: null })).toEqual([]);
   });
+
+  it('uses a name tagged to a friend by hand', () => {
+    const [g] = run({ userDoc: { ...userDoc, giftFriendLinks: { 'uncle bob': friends[0].id } } });
+    const row = g.rows.find((r) => r.role === 'Also buying for' && r.found && r.name === friends[0].name);
+    expect(row).toBeTruthy();
+  });
 });
