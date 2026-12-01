@@ -209,18 +209,21 @@ async function scheduledScan(req, res, db, now = new Date()) {
     await userRef.set({ weddingGmail: { lastAutoScanDate: day } }, { merge: true });
     try {
       const scan = await scanFor(db, uid);
-      // Re-read: the scan takes a while and the page may have saved meanwhile.
-      const fresh = (await space.ref.get()).data() || {};
-      const existing = Array.isArray(fresh.weddingVenues) ? fresh.weddingVenues.map((v) => normalizeVenue(v)) : [];
-      const merged = mergeScannedVenues(existing, scan.venues, fresh.weddingVenueDismissed || []);
-      const { added, updated } = merged;
-      // Statuses the scan moved on are dated with the couple's own day.
-      const list = stampStatusChanges(existing, merged.list, day);
+      // Read and written in one transaction: the scan takes a while, and
+      // either person may save the venues meanwhile — or while this writes.
+      const { added, updated } = await db.runTransaction(async (tx) => {
+        const fresh = (await tx.get(space.ref)).data() || {};
+        const existing = Array.isArray(fresh.weddingVenues) ? fresh.weddingVenues.map((v) => normalizeVenue(v)) : [];
+        const merged = mergeScannedVenues(existing, scan.venues, fresh.weddingVenueDismissed || []);
+        // Statuses the scan moved on are dated with the couple's own day.
+        const list = stampStatusChanges(existing, merged.list, day);
+        if (merged.added.length || merged.updated.length) tx.set(space.ref, { weddingVenues: list }, { merge: true });
+        return merged;
+      });
       const summary = {
         day, threadCount: scan.threadCount, added, updatedCount: updated.length, at: now.toISOString(),
         ...(scan.ai ? { aiError: scan.ai.error, aiDetail: scan.ai.detail || '' } : {}),
       };
-      if (added.length || updated.length) await space.ref.set({ weddingVenues: list }, { merge: true });
       await userRef.set({ weddingGmail: { lastAutoScan: summary } }, { merge: true });
       results.push({ uid, ...summary });
     } catch (err) {

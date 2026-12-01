@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   MAX_DRAFTS, REPLY_FIELDS, buildTemplate, fillTemplate, newDraftId, normalizeReplySettings, outreachSubject, readsAsReply, replySettingsFor,
@@ -9,6 +9,7 @@ import { normalizeVenue } from '../lib/weddingVenues';
 import styles from './WeddingPage.module.css';
 import vs from './WeddingVenues.module.css';
 import { useWeddingSpace } from '../hooks/useWeddingSpace';
+import { saveWeddingFields } from '../lib/weddingSpace';
 
 /* Wedding → Venues → Reply email: the facts a venue needs to quote, and the
    emails written from them — the first outreach, and any others added as
@@ -27,6 +28,10 @@ export function WeddingVenueReply({ subnav } = {}) {
   const [saveState, setSaveState] = useState('');
   const loaded = useRef(false);
 
+  // What this screen was built on, as of the last snapshot: a save replays only
+  // its own changes onto what's stored now, so the other person's edits stay.
+  const seen = useRef({});
+
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(space.ref, (snap) => {
@@ -39,6 +44,8 @@ export function WeddingVenueReply({ subnav } = {}) {
         const s = replySettingsFor(data);
         setDetails(s.details);
         setDrafts(s.drafts);
+        // The form is only filled once, so that's what every save is built on.
+        seen.current = { weddingVenueReply: replySettingsToSave(s.details, s.drafts) };
       }
       setLoading(false);
     }, () => setLoading(false));
@@ -51,7 +58,7 @@ export function WeddingVenueReply({ subnav } = {}) {
     setSaveState('…');
     timer.current = setTimeout(() => {
       if (!user) return;
-      setDoc(space.ref, { weddingVenueReply: replySettingsToSave(nextDetails, nextDrafts) }, { merge: true })
+      saveWeddingFields(space.ref, { weddingVenueReply: replySettingsToSave(nextDetails, nextDrafts) }, seen.current)
         .then(() => setSaveState('Saved'))
         .catch((err) => setSaveState(`Could not save: ${err.message}`));
     }, 600);

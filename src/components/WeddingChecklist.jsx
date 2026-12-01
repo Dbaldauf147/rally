@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
+import { saveWeddingFields } from '../lib/weddingSpace';
 import {
   taskKey, normalizeChecklist, seedChecklist, totalTasks, totalSteps, toggleTask, isDone,
   phaseProgress, overallProgress, nextUp,
@@ -32,7 +33,24 @@ function useChecklist(ref) {
   const syncedEdits = useRef(0);
   const appliedJson = useRef(null);
   const writeTimer = useRef(null);
+  // The stored value this screen was last built on: a save replays only its
+  // own changes onto what's stored now (saveWeddingFields), so the other
+  // person's edits made meanwhile aren't overwritten.
+  const serverBase = useRef(undefined);
   const pendingWrite = useRef(null);
+
+  // After a save lands with nothing newer waiting: show what was actually
+  // stored (it may hold the other person's changes too), and build on it.
+  const adoptWritten = useCallback((written) => {
+    if (!written) return;
+    const v = normalizeChecklist(written?.weddingChecklist ?? null);
+    serverBase.current = v;
+    const json = JSON.stringify(v);
+    if (json === appliedJson.current) return;
+    appliedJson.current = json;
+    setList(v);
+    try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
+  }, []);
 
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
@@ -40,10 +58,13 @@ function useChecklist(ref) {
     if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(ref, { weddingChecklist: next }, { merge: true })
+    saveWeddingFields(ref, { weddingChecklist: next }, serverBase.current === undefined ? {} : { weddingChecklist: serverBase.current })
       .catch(() => {}) // offline: the local cache still holds the edit
-      .then(() => { syncedEdits.current = Math.max(syncedEdits.current, version); });
-  }, [ref]);
+      .then((written) => {
+        syncedEdits.current = Math.max(syncedEdits.current, version);
+        if (syncedEdits.current === localEdits.current) adoptWritten(written);
+      });
+  }, [ref, adoptWritten]);
 
   useEffect(() => {
     if (!ref) return;
@@ -52,6 +73,7 @@ function useChecklist(ref) {
       if (snap.metadata.hasPendingWrites) return; // our own write echoing back
       if (localEdits.current !== syncedEdits.current) return; // unsent edit wins
       const remote = normalizeChecklist(snap.exists() ? snap.data()?.weddingChecklist : null);
+      serverBase.current = remote;
       const json = JSON.stringify(remote);
       if (json === appliedJson.current) return;
       appliedJson.current = json;

@@ -42,6 +42,7 @@ import { useWeddingSpace } from '../hooks/useWeddingSpace';
 import { WeddingSpaceProvider } from './WeddingSpaceContext';
 import { WeddingSharing } from './WeddingSharing';
 import { friendLinksFor, friendsFromLinks, stableJson } from '../lib/weddingSpaceCore';
+import { saveWeddingFields } from '../lib/weddingSpace';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -356,6 +357,11 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   const space = useWeddingSpace();
   const isEditor = space.role === 'editor';
   const [friendLinks, setFriendLinks] = useState(null);
+  // The group / side / category names as last stored. Those lists are saved
+  // whole; with two people at it, a save replays only its own additions and
+  // removals (saveWeddingFields) so the other person's don't vanish.
+  const seenNames = useRef({});
+  const saveNames = (key, next) => saveWeddingFields(space.ref, { [key]: next }, key in seenNames.current ? { [key]: seenNames.current[key] } : {});
   // The main list is the real one: the weekly email, the budget headcount, the
   // Friends sync and the other subtabs all read it. The second version is a
   // what-if copy beside it — same table and settings, its own guests.
@@ -530,6 +536,12 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
             .catch((err) => { groupSeedAsked.current = false; console.warn('Group not added:', err.message); });
         }
         setSavedSides(Array.isArray(data.weddingSides) ? data.weddingSides : []);
+        // The name lists as stored, for saves to replay only their own changes on.
+        seenNames.current = {
+          weddingSides: Array.isArray(data.weddingSides) ? data.weddingSides : [],
+          weddingGroups: Array.isArray(data.weddingGroups) ? data.weddingGroups : [],
+          weddingCategories: Array.isArray(data.weddingCategories) ? data.weddingCategories : [],
+        };
         setGroupDescriptions(data.weddingGroupDescriptions && typeof data.weddingGroupDescriptions === 'object' ? data.weddingGroupDescriptions : {});
         setSavedCategories(Array.isArray(data.weddingCategories) ? data.weddingCategories : []);
         setFriendLinks(data.weddingFriendLinks && typeof data.weddingFriendLinks === 'object' ? data.weddingFriendLinks : {});
@@ -686,7 +698,8 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
      work before switching over, and does nothing if it can't finish — which,
      until the database rules for the new location are published, it can't. */
   useEffect(() => {
-    if (!isMain || !user || storeMode !== 'array' || loading || loadError || !contacts.length || moveTried.current) return;
+    // The owner's page does this, once; the people it's shared with never need to.
+    if (isEditor || !isMain || !user || storeMode !== 'array' || loading || loadError || !contacts.length || moveTried.current) return;
     moveTried.current = true;
     moveGuestListsToDocuments(space.path)
       .then((r) => {
@@ -694,7 +707,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         else if (!['rules', 'already', 'empty'].includes(r.reason)) console.warn('Guest list not moved to per-guest documents:', r.reason);
       })
       .catch((err) => console.warn('Guest list not moved to per-guest documents:', err.message));
-  }, [isMain, user, storeMode, loading, loadError, contacts.length, space.path]);
+  }, [isMain, user, storeMode, loading, loadError, contacts.length, space.path, isEditor]);
 
   /* Every guest goes on the Friends page too. The list that was here before
      that rule gets one pass the first time the page opens; guests added since
@@ -934,7 +947,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
   const persistSides = async (next) => {
     if (!user) return;
-    await setDoc(space.ref, { weddingSides: next }, { merge: true });
+    await saveNames('weddingSides', next);
   };
 
   // "+ New side…" in any dropdown: ask for the name, keep it, hand it back.
@@ -949,12 +962,12 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
   const persistGroups = async (next) => {
     if (!user) return;
-    await setDoc(space.ref, { weddingGroups: next }, { merge: true });
+    await saveNames('weddingGroups', next);
   };
 
   const persistCategories = async (next) => {
     if (!user) return;
-    await setDoc(space.ref, { weddingCategories: next }, { merge: true });
+    await saveNames('weddingCategories', next);
   };
 
   /* A colour picker fires on every step of a drag, so the pick shows at once

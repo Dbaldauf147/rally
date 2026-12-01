@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { onSnapshot, setDoc } from 'firebase/firestore';
+import { onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   addCategory, addCategoryBeside, addItem, canAddBeside, canSitBeside, categoryRows, dreamProgress, editItem,
@@ -9,6 +9,7 @@ import {
 import styles from './WeddingPage.module.css';
 import ds from './WeddingDreamVenue.module.css';
 import { useWeddingSpace } from '../hooks/useWeddingSpace';
+import { saveWeddingFields } from '../lib/weddingSpace';
 
 const Icon = ({ children }) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -71,7 +72,13 @@ function InlineText({ value, onSave, onLeaveEmpty, placeholder, multiline = fals
 export function WeddingDreamVenue({ subnav }) {
   const { user } = useAuth();
   const space = useWeddingSpace();
+  // What this screen was built on, as of the last snapshot: a save replays only
+  // its own changes onto what's stored now, so the other person's edits stay.
+  const seen = useRef({});
+
   const [cats, setCats] = useState(() => normalizeDreamVenue(null));
+  const catsRef = useRef(cats);
+  useEffect(() => { catsRef.current = cats; }, [cats]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [collapsed, setCollapsed] = useState({});
@@ -81,20 +88,21 @@ export function WeddingDreamVenue({ subnav }) {
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(space.ref, (snap) => {
-      setCats(normalizeDreamVenue(snap.data()?.weddingDreamVenue));
+      const cats = normalizeDreamVenue(snap.data()?.weddingDreamVenue);
+      seen.current = { weddingDreamVenue: { ...(snap.data()?.weddingDreamVenue || {}), categories: cats } };
+      catsRef.current = cats;
+      setCats(cats);
       setLoading(false);
     }, () => setLoading(false));
   }, [user, space.ref]);
 
-  const catsRef = useRef(cats);
-  useEffect(() => { catsRef.current = cats; }, [cats]);
 
   const save = (change) => {
     const next = change(catsRef.current);
     catsRef.current = next;
     setCats(next);
     if (!user) return;
-    setDoc(space.ref, { weddingDreamVenue: { categories: next } }, { merge: true })
+    saveWeddingFields(space.ref, { weddingDreamVenue: { ...(seen.current.weddingDreamVenue || {}), categories: next } }, seen.current)
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };
