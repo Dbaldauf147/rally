@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { deleteField, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { deleteField, onSnapshot, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeVenue } from '../lib/weddingVenues';
 import {
@@ -11,6 +10,7 @@ import {
 } from '../lib/weddingVenueQuestions';
 import page from './WeddingPage.module.css';
 import styles from './WeddingVenueQuestions.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 // The venue last open here, so the tab comes back to it on this device.
 const LAST_VENUE_KEY = 'rally.weddingQuestions.venue';
@@ -102,6 +102,7 @@ function QuestionEditor({ question, category, onSave, onCancel, onReset }) {
    questions are saved beside them on the user doc (lib/weddingVenueQuestions.js). */
 export function WeddingVenueQuestions({ onOpenVenues }) {
   const { user } = useAuth();
+  const space = useWeddingSpace();
   const [searchParams, setSearchParams] = useSearchParams();
   const [venues, setVenues] = useState([]);
   const [state, setState] = useState(() => normalizeQuestionState(null));
@@ -116,13 +117,13 @@ export function WeddingVenueQuestions({ onOpenVenues }) {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       setVenues(Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : []);
       setState(normalizeQuestionState(data[QUESTIONS_FIELD]));
       setLoading(false);
     }, () => setLoading(false));
-  }, [user]);
+  }, [user, space.ref]);
 
   // The latest state for a save that fires after a wait (a notes box's timer).
   const stateRef = useRef(state);
@@ -132,7 +133,7 @@ export function WeddingVenueQuestions({ onOpenVenues }) {
     stateRef.current = next;
     setState(next);
     if (!user) return;
-    setDoc(doc(db, 'users', user.uid), patch, { merge: true })
+    setDoc(space.ref, patch, { merge: true })
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

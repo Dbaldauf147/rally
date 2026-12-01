@@ -28,6 +28,7 @@ import { extractMapsLinks, mapsSearchUrl } from '../lib/venueMaps';
 import { bulkNoFitReasons, formatReasons, noFitReasonList, noFitReasonOptions, normalizeReasonList, renameReasons, standardReason } from '../lib/venueNoFit';
 import { NO_AREA, areaName, normalizeAreas, unmappedVenues, venueArea } from '../lib/venueAreas';
 import { HIDDEN, REACHED_OUT, TO_VISIT, bulkSetField, rowsToTsv, venueExportRows, venueTemplateSheets } from '../lib/venueBulk';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 // The bulk bar's Reasons-not-a-fit choice (add / remove / clear one reason).
 const NO_FIT_REASONS = { key: 'noFitReasons', label: 'Reasons not a fit' };
@@ -332,6 +333,8 @@ function EditCell({ venue, col, gmailEmail, onCommit, onPasteGrid, onNoFitWhy, w
    venues hidden from All venues (the eye button brings one back). */
 export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   const { user } = useAuth();
+  // The venues are the wedding's (shared); the Gmail connection is this person's own.
+  const space = useWeddingSpace();
   const [, setSearchParams] = useSearchParams();
   const [venues, setVenues] = useState([]);
   const [dismissed, setDismissed] = useState([]);
@@ -382,24 +385,31 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       const loaded = Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : [];
       // One-time: a hand-made yes/no "Holds my guests" column becomes the
       // built-in Max guests column, saved so it only happens once.
       const folded = foldGuestYesNoColumn(data.weddingVenueColumns, loaded);
       if (folded.changed) {
-        setDoc(doc(db, 'users', user.uid), { weddingVenues: folded.venues, weddingVenueColumns: folded.config }, { merge: true })
+        setDoc(space.ref, { weddingVenues: folded.venues, weddingVenueColumns: folded.config }, { merge: true })
           .catch((err) => console.error('Could not save the Max guests column', err));
       }
       setVenues(folded.venues);
       setDismissed(Array.isArray(data.weddingVenueDismissed) ? data.weddingVenueDismissed : []);
-      setGmail(data.weddingGmail?.email ? data.weddingGmail : null);
       setColConfig(folded.changed ? folded.config : normalizeColumnConfig(data.weddingVenueColumns));
       setAreas(normalizeAreas(data.weddingVenueAreas));
       setNoFitList(noFitReasonList(data, folded.venues));
       setLoading(false);
     }, () => setLoading(false));
+  }, [user, space.ref]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+      const data = snap.data() || {};
+      setGmail(data.weddingGmail?.email ? data.weddingGmail : null);
+    }, () => {});
   }, [user]);
 
   // The latest list for writes that happen after a wait (autosave, scans).
@@ -412,7 +422,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
     const stamped = stampStatusChanges(venuesRef.current, next);
     venuesRef.current = stamped;
     setVenues(stamped);
-    await setDoc(doc(db, 'users', user.uid), { weddingVenues: stamped, ...extra }, { merge: true });
+    await setDoc(space.ref, { weddingVenues: stamped, ...extra }, { merge: true });
   };
 
   const callApi = useCallback((body) => callVenuesApi(user, body), [user]);
@@ -623,7 +633,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
     }
     if (from === 'editor') {
       setEditing((d) => (d ? { ...stampStatusChanges([d], [{ ...d, status: 'Not a fit' }])[0], noFitReasons: reasons, noFitNotes } : d));
-      if (extra.weddingVenueNoFitReasonList && user) setDoc(doc(db, 'users', user.uid), extra, { merge: true }).catch(saveError);
+      if (extra.weddingVenueNoFitReasonList && user) setDoc(space.ref, extra, { merge: true }).catch(saveError);
       return;
     }
     const next = venuesRef.current.map((x) => (x.id === venue.id ? normalizeVenue({ ...x, status: 'Not a fit', noFitReasons: reasons, noFitNotes }) : x));
@@ -646,7 +656,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   const saveColumns = (next, extra = {}) => {
     setColConfig(next);
     if (!user) return Promise.resolve();
-    return setDoc(doc(db, 'users', user.uid), { weddingVenueColumns: next, ...extra }, { merge: true }).catch(saveError);
+    return setDoc(space.ref, { weddingVenueColumns: next, ...extra }, { merge: true }).catch(saveError);
   };
   const addColumn = () => {
     const label = prompt('Name the new column');

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   MAX_DRAFTS, REPLY_FIELDS, buildTemplate, fillTemplate, newDraftId, normalizeReplySettings, outreachSubject, readsAsReply, replySettingsFor,
@@ -9,6 +8,7 @@ import {
 import { normalizeVenue } from '../lib/weddingVenues';
 import styles from './WeddingPage.module.css';
 import vs from './WeddingVenues.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* Wedding → Venues → Reply email: the facts a venue needs to quote, and the
    emails written from them — the first outreach, and any others added as
@@ -17,6 +17,7 @@ import vs from './WeddingVenues.module.css';
    Saves as you type. */
 export function WeddingVenueReply({ subnav } = {}) {
   const { user } = useAuth();
+  const space = useWeddingSpace();
   const [loading, setLoading] = useState(true);
   const [details, setDetails] = useState(() => normalizeReplySettings(null).details);
   const [drafts, setDrafts] = useState(() => normalizeReplySettings(null).drafts);
@@ -28,7 +29,7 @@ export function WeddingVenueReply({ subnav } = {}) {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       setVenues(Array.isArray(data.weddingVenues) ? data.weddingVenues.map((v) => normalizeVenue(v)) : []);
       // Only the first load fills the form: later snapshots are this page's
@@ -41,7 +42,7 @@ export function WeddingVenueReply({ subnav } = {}) {
       }
       setLoading(false);
     }, () => setLoading(false));
-  }, [user]);
+  }, [user, space.ref]);
 
   // Saves a moment after the last keystroke.
   const timer = useRef(null);
@@ -50,7 +51,7 @@ export function WeddingVenueReply({ subnav } = {}) {
     setSaveState('…');
     timer.current = setTimeout(() => {
       if (!user) return;
-      setDoc(doc(db, 'users', user.uid), { weddingVenueReply: replySettingsToSave(nextDetails, nextDrafts) }, { merge: true })
+      setDoc(space.ref, { weddingVenueReply: replySettingsToSave(nextDetails, nextDrafts) }, { merge: true })
         .then(() => setSaveState('Saved'))
         .catch((err) => setSaveState(`Could not save: ${err.message}`));
     }, 600);

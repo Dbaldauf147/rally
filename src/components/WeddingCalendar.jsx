@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import {
   EVENT_KINDS, calendarEntries, dayLabel, entriesByDay, formatTime, monthGrid, monthLabel, newEventId,
@@ -10,6 +9,7 @@ import { daysUntil, localToday, normalizeTimeline, seedTimeline } from '../lib/w
 import { normalizeVenue } from '../lib/weddingVenues';
 import styles from './WeddingPage.module.css';
 import cs from './WeddingCalendar.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MAX_CHIPS = 3;
@@ -35,6 +35,7 @@ const awayLabel = (date, today) => {
    lib/weddingCalendar.js gathers the three. */
 export function WeddingCalendar({ onOpenTab }) {
   const { user } = useAuth();
+  const space = useWeddingSpace();
   const today = localToday();
   const [calendar, setCalendar] = useState({ events: [] });
   const [timeline, setTimeline] = useState(null);
@@ -50,7 +51,7 @@ export function WeddingCalendar({ onOpenTab }) {
 
   useEffect(() => {
     if (!user) return undefined;
-    return onSnapshot(doc(db, 'users', user.uid), (snap) => {
+    return onSnapshot(space.ref, (snap) => {
       const data = snap.data() || {};
       setCalendar(normalizeCalendar(data.weddingCalendar));
       setTimeline(data.weddingTimeline ? normalizeTimeline(data.weddingTimeline) : seedTimeline());
@@ -59,7 +60,7 @@ export function WeddingCalendar({ onOpenTab }) {
       setQuotes(Array.isArray(q) ? q.filter((x) => x && typeof x === 'object').map((x) => ({ id: String(x.id || ''), name: String(x.name || ''), availability: String(x.availability || '') })) : []);
       setLoading(false);
     }, () => setLoading(false));
-  }, [user]);
+  }, [user, space.ref]);
 
   const calRef = useRef(calendar);
   useEffect(() => { calRef.current = calendar; }, [calendar]);
@@ -69,7 +70,7 @@ export function WeddingCalendar({ onOpenTab }) {
     calRef.current = next;
     setCalendar(next);
     if (!user) return;
-    setDoc(doc(db, 'users', user.uid), { weddingCalendar: next }, { merge: true })
+    setDoc(space.ref, { weddingCalendar: next }, { merge: true })
       .then(() => setError(''))
       .catch((err) => setError(`Could not save: ${err.message}`));
   };

@@ -6,11 +6,11 @@
 // standing mirror: a friend deleted on the Friends page stays deleted, and
 // editing a guest doesn't rewrite their friend record.
 
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { addFriend } from './friends';
 import { planGuestFriendSync } from './weddingGuestFriend';
-import { saveGuestLists } from './weddingGuestStore';
+import { saveGuestLists, ownWeddingPath, weddingBase } from './weddingGuestStore';
 
 export const SYNC_FLAG = 'weddingFriendsSynced';
 
@@ -18,14 +18,17 @@ export const SYNC_FLAG = 'weddingFriendsSynced';
 // Firestore will take, but there's no reason to make it.
 const CHUNK = 20;
 
-export async function syncWeddingGuestsToFriends(uid, { onlyIds, markDone = false } = {}) {
+/* `where` is the wedding's path (lib/weddingSpaceCore.js); left out, it's
+   this user's own. Only ever the owner's own wedding: the friends written
+   are this user's, and another person's guests aren't theirs to file. */
+export async function syncWeddingGuestsToFriends(uid, { onlyIds, markDone = false, where } = {}) {
   if (!uid) return { created: 0, linked: 0 };
-  const userRef = doc(db, 'users', uid);
-  const [userSnap, friendSnap] = await Promise.all([
-    getDoc(userRef),
+  const path = where || await ownWeddingPath(uid);
+  const [wedSnap, friendSnap] = await Promise.all([
+    getDoc(doc(db, ...weddingBase(path))),
     getDocs(collection(db, 'users', uid, 'friends')),
   ]);
-  const guests = userSnap.data()?.weddingContacts || [];
+  const guests = wedSnap.data()?.weddingContacts || [];
   const friends = friendSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const { creates, links } = planGuestFriendSync(guests, friends, { onlyIds });
 
@@ -49,7 +52,7 @@ export async function syncWeddingGuestsToFriends(uid, { onlyIds, markDone = fals
   // written, and those edits mustn't be lost. A guest linked by hand in the
   // meantime keeps the link they were given.
   let linked = 0;
-  await saveGuestLists(uid, (data) => {
+  await saveGuestLists(path, (data) => {
     const current = data.weddingContacts || [];
     linked = 0;
     const next = current.map((g) => {
@@ -59,10 +62,9 @@ export async function syncWeddingGuestsToFriends(uid, { onlyIds, markDone = fals
       linked += 1;
       return { ...g, friendId };
     });
-    return {
-      lists: linked ? { weddingContacts: { next } } : {},
-      extra: markDone ? { [SYNC_FLAG]: true } : {},
-    };
+    return { lists: linked ? { weddingContacts: { next } } : {} };
   });
+  // Whether this person's Friends list has had its pass is theirs, not the wedding's.
+  if (markDone) await setDoc(doc(db, 'users', uid), { [SYNC_FLAG]: true }, { merge: true });
   return { created: Object.keys(realId).length, linked };
 }

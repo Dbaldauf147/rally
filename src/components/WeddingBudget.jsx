@@ -1,9 +1,7 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../contexts/AuthContext';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import {
   normalizePlan, seedCategories, newId, categoryPct, totalPct, contributorTotals, effectiveTotal,
   amountFor, pctFromAmount, setCategoryPct, scaleTo100, parseMoney, parsePct, formatMoney, formatPct, roundPct,
@@ -17,6 +15,7 @@ import { orderBlocks, moveBlock, nextSort, sortedIndexes, matchesSearch } from '
 import { IMPORT_ACCEPT, planQuoteImport, quoteSheetLines, quoteSheetRows, readVenueFile } from '../lib/venueQuoteSheet';
 import styles from './WeddingBudget.module.css';
 import navStyles from './WeddingDreamVenue.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* Wedding → Budget: who is helping and with how much, the total that comes
    to, and that total split across line items by percentage.
@@ -26,7 +25,7 @@ import navStyles from './WeddingDreamVenue.module.css';
 const FIELD = 'weddingBudgetPlan';
 const CACHE_KEY = 'rally.weddingBudgetPlan.v1';
 
-function usePlan(userId) {
+function usePlan(ref) {
   const [plan, setPlan] = useState(() => {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -54,20 +53,20 @@ function usePlan(userId) {
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
     const next = pendingWrite.current;
-    if (!next || !userId) return;
+    if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(doc(db, 'users', userId), { [FIELD]: next }, { merge: true })
+    setDoc(ref, { [FIELD]: next }, { merge: true })
       .catch(() => {}) // offline: the local cache still holds the edit
       .then(() => {
         syncedEdits.current = Math.max(syncedEdits.current, version);
         if (syncedEdits.current === localEdits.current) setSaved(true);
       });
-  }, [userId]);
+  }, [ref]);
 
   useEffect(() => {
-    if (!userId) return;
-    return onSnapshot(doc(db, 'users', userId), (snap) => {
+    if (!ref) return;
+    return onSnapshot(ref, (snap) => {
       const nextCounts = guestCounts(snap.exists() ? snap.data()?.weddingContacts : []);
       setCounts((prev) => (JSON.stringify(prev) === JSON.stringify(nextCounts) ? prev : nextCounts));
       const rawVenues = snap.exists() && Array.isArray(snap.data()?.weddingVenues) ? snap.data().weddingVenues : [];
@@ -91,7 +90,7 @@ function usePlan(userId) {
       setPlan(remote);
       try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
     }, () => setPlan((p) => p || normalizePlan(null)) /* offline */);
-  }, [userId]);
+  }, [ref]);
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushWrite(); };
@@ -1609,8 +1608,8 @@ function VenueCompare({ plan, update, counts, venueAreas, venueStatuses, offCale
 }
 
 export function WeddingBudget() {
-  const { user } = useAuth();
-  const { plan, update, saved, counts, venueNames, venueAreas, venueStatuses, offCalendar } = usePlan(user?.uid);
+  const space = useWeddingSpace();
+  const { plan, update, saved, counts, venueNames, venueAreas, venueStatuses, offCalendar } = usePlan(space?.ref);
   const [searchParams, setSearchParams] = useSearchParams();
   // Three tabs, kept in the URL: the plan (who's helping, the total, the
   // split), the calculator (what a venue actually charges), and the saved

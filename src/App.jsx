@@ -41,6 +41,7 @@ import { PagePrivacyProvider } from './components/PagePrivacyProvider';
 import { usePagePrivacy } from './lib/pagePrivacyContext';
 import { PagePrivacyToggle } from './components/PagePrivacyToggle';
 import { isOwnerEmail, pageKey } from './lib/pagePrivacy';
+import { useSharedWedding } from './hooks/useSharedWedding';
 
 const centered = { display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', color: 'var(--color-text-muted)' };
 
@@ -54,15 +55,19 @@ function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   const { pathname } = useLocation();
   const privatePages = usePagePrivacy();
+  // The wedding, shared with someone, is theirs to open even while the page is private.
+  const sharedWedding = useSharedWedding();
+  const key = pageKey(pathname);
 
   if (loading) return <div style={centered}>Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
 
-  if (!isOwnerEmail(user.email)) {
+  if (!isOwnerEmail(user.email) && !(key === 'wedding' && sharedWedding === true)) {
+    if (key === 'wedding' && sharedWedding === null) return <div style={centered}>Loading...</div>;
     // null means the config hasn't arrived. Hold rather than render the page,
     // otherwise a private page is briefly visible to everyone on every load.
     if (privatePages === null) return <div style={centered}>Loading...</div>;
-    if (privatePages[pageKey(pathname)]) {
+    if (privatePages[key]) {
       return (
         <div style={{ ...centered, flexDirection: 'column', gap: '0.5rem', padding: '2rem', textAlign: 'center' }}>
           <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text)' }}>This page isn’t available</div>

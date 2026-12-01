@@ -8,6 +8,7 @@ import { guestSearchPool, searchGuestPool, suggestGuestNames } from '../lib/wedd
 import { saveGuestLists } from '../lib/weddingGuestStore';
 import styles from './WeddingPage.module.css';
 import listStyles from './WeddingPartyCell.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* Everyone on the Friends page who isn't on the guest list — the people you
    might have forgotten. "Add" writes a guest row linked to the friend, and they
@@ -25,6 +26,8 @@ import listStyles from './WeddingPartyCell.module.css';
    list by name — the guest is left as it is. */
 export function WeddingFriendsNotInvited() {
   const { user } = useAuth();
+  // The guests are the wedding's; the friends, and which of them are hidden here, are this person's.
+  const space = useWeddingSpace();
   const [contacts, setContacts] = useState(null);
   const [friends, setFriends] = useState(null);
   const [hiddenIds, setHiddenIds] = useState(() => new Set());
@@ -40,13 +43,24 @@ export function WeddingFriendsNotInvited() {
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(
-      doc(db, 'users', user.uid),
+      space.ref,
       (snap) => {
         const data = snap.exists() ? snap.data() : {};
         setContacts(Array.isArray(data.weddingContacts) ? data.weddingContacts : []);
-        setHiddenIds(new Set(Array.isArray(data.weddingHiddenFriendIds) ? data.weddingHiddenFriendIds : []));
       },
       (err) => { console.error('Wedding contacts snapshot error:', err); setContacts([]); },
+    );
+  }, [user, space.ref]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    return onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        const data = snap.exists() ? snap.data() : {};
+        setHiddenIds(new Set(Array.isArray(data.weddingHiddenFriendIds) ? data.weddingHiddenFriendIds : []));
+      },
+      () => {},
     );
   }, [user]);
 
@@ -137,7 +151,7 @@ export function WeddingFriendsNotInvited() {
       // Merged into the stored list rather than laid over it, so adding one
       // friend can't replace everyone (lib/weddingGuestStore.js).
       const base = contacts || [];
-      await saveGuestLists(user.uid, { weddingContacts: { base, next: [...base, guestFromFriend(f, id)] } });
+      await saveGuestLists(space.path, { weddingContacts: { base, next: [...base, guestFromFriend(f, id)] } });
     } catch (err) {
       setError(`Couldn’t add ${f.name || 'them'}: ${err.message}`);
     } finally {

@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useAuth } from '../contexts/AuthContext';
+import { onSnapshot, setDoc } from 'firebase/firestore';
 import {
   taskKey, normalizeChecklist, seedChecklist, totalTasks, totalSteps, toggleTask, isDone,
   phaseProgress, overallProgress, nextUp,
@@ -10,6 +8,7 @@ import {
   addPhase, updatePhase, removePhase, movePhase, restoreSeed,
 } from '../lib/weddingChecklist';
 import styles from './WeddingChecklist.module.css';
+import { useWeddingSpace } from '../hooks/useWeddingSpace';
 
 /* The planning timeline, ticked off and edited in place.
 
@@ -19,7 +18,7 @@ import styles from './WeddingChecklist.module.css';
    and reads back against the built-in list — see normalizeChecklist. */
 const CACHE_KEY = 'rally.weddingChecklist.v1';
 
-function useChecklist(userId) {
+function useChecklist(ref) {
   const [list, setList] = useState(() => {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -38,17 +37,17 @@ function useChecklist(userId) {
   const flushWrite = useCallback(() => {
     if (writeTimer.current) { clearTimeout(writeTimer.current); writeTimer.current = null; }
     const next = pendingWrite.current;
-    if (!next || !userId) return;
+    if (!next || !ref) return;
     pendingWrite.current = null;
     const version = localEdits.current;
-    setDoc(doc(db, 'users', userId), { weddingChecklist: next }, { merge: true })
+    setDoc(ref, { weddingChecklist: next }, { merge: true })
       .catch(() => {}) // offline: the local cache still holds the edit
       .then(() => { syncedEdits.current = Math.max(syncedEdits.current, version); });
-  }, [userId]);
+  }, [ref]);
 
   useEffect(() => {
-    if (!userId) return;
-    return onSnapshot(doc(db, 'users', userId), (snap) => {
+    if (!ref) return;
+    return onSnapshot(ref, (snap) => {
       setLoaded(true);
       if (snap.metadata.hasPendingWrites) return; // our own write echoing back
       if (localEdits.current !== syncedEdits.current) return; // unsent edit wins
@@ -59,7 +58,7 @@ function useChecklist(userId) {
       setList(remote);
       try { localStorage.setItem(CACHE_KEY, json); } catch { /* ignore */ }
     }, () => setLoaded(true) /* offline — the cached list stands */);
-  }, [userId]);
+  }, [ref]);
 
   // The last edit would otherwise die with the debounce timer when the page
   // unmounts or the app is backgrounded on the phone.
@@ -221,8 +220,8 @@ function EditTask({ task, first, last, onChange, onRemove, onMove, onAddStep, on
 }
 
 export function WeddingChecklist() {
-  const { user } = useAuth();
-  const { list, loaded, update } = useChecklist(user?.uid);
+  const space = useWeddingSpace();
+  const { list, loaded, update } = useChecklist(space?.ref);
   const [hideDone, setHideDone] = useState(false);
   const [editing, setEditing] = useState(false);
   const [collapsed, setCollapsed] = useState({});

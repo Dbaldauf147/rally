@@ -16,11 +16,16 @@
 //   • POST { action: 'restore', id, list: 'main' | 'v2' } — put that copy's
 //     list back. The list as it stands is copied first, so a restore can be
 //     undone the same way.
+//
+// The copies are the wedding's, kept under its owner's uid: a wedding shared
+// with someone (lib/weddingSpaceServer.js) has one set of restore points, and
+// both of them see and use it.
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { fingerprint, shouldSnapshot, planPrune, backupSummary } from '../lib/weddingBackups.js';
 import { withGuestLists, replaceGuestList } from '../lib/weddingGuestRead.js';
+import { weddingSpaceFor, verifiedEmail } from '../lib/weddingSpaceServer.js';
 
 if (!getApps().length) {
   const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
@@ -64,7 +69,9 @@ async function daily(req, res, db) {
   const results = [];
   for (const userDoc of users.docs) {
     try {
-      const made = await takeSnapshot(db, userDoc.id, await withGuestLists(db, userDoc.id, userDoc.data() || {}), 'daily');
+      // Each wedding once, through its owner ('' — not through the people it's shared with).
+      const space = await weddingSpaceFor(db, userDoc.id, { email: '', userData: userDoc.data() || {} });
+      const made = await takeSnapshot(db, space.id, await withGuestLists(db, space.base, space.data), 'daily');
       if (made) results.push({ uid: userDoc.id, guests: made.mainCount });
     } catch (err) {
       console.error('Wedding backup failed for', userDoc.id, err);
@@ -80,16 +87,22 @@ export default async function handler(req, res) {
   const db = getFirestore();
   if (req.method === 'GET') return daily(req, res, db);
 
-  let uid;
+  let caller;
+  let email = '';
   try {
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    uid = (await getAuth().verifyIdToken(token)).uid;
+    const decoded = await getAuth().verifyIdToken(token);
+    caller = decoded.uid;
+    email = verifiedEmail(decoded);
   } catch {
     return res.status(401).json({ error: 'Sign in again' });
   }
 
   const { action, id, list } = req.body || {};
-  const userRef = db.doc(`users/${uid}`);
+  // The wedding this person works on: its restore points are kept under its id.
+  const space = await weddingSpaceFor(db, caller, { email });
+  const uid = space.id;
+  const current = async () => withGuestLists(db, space.base, (await space.ref.get()).data() || {});
   const strip = (b) => { const { fingerprint: _f, ...rest } = b; return rest; };
 
   try {
@@ -98,8 +111,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'snapshot') {
-      const data = await withGuestLists(db, uid, (await userRef.get()).data() || {});
-      const made = await takeSnapshot(db, uid, data, 'open');
+      const made = await takeSnapshot(db, uid, await current(), 'open');
       return res.status(200).json({ saved: !!made, backup: made });
     }
 
@@ -111,9 +123,9 @@ export default async function handler(req, res) {
       const guests = arr(snap.data()?.[list]);
       if (!guests.length) return res.status(400).json({ error: 'That restore point has no guests on this list' });
       // What's there now is copied first, so this can be undone.
-      const before = await withGuestLists(db, uid, (await userRef.get()).data() || {});
+      const before = await current();
       await takeSnapshot(db, uid, before, 'before-restore');
-      await replaceGuestList(db, uid, before, key, guests);
+      await replaceGuestList(db, space.base, before, key, guests);
       return res.status(200).json({ restored: guests.length, replaced: arr(before[key]).length });
     }
 
