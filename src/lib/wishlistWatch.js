@@ -1,13 +1,17 @@
 // Following someone's Secret Santa wishlist (lib/wishlist.js): a guest opens
-// somebody's present on /wishlist/:eventId, taps "Get updates", and once a day
-// (api/wishlist-watch.js) gets an email listing what was added to or taken off
-// the lists they follow since the last one.
+// somebody's present on /wishlist/:eventId, taps "Get updates", and gets an
+// email listing what was added to or taken off the lists they follow since the
+// last one. It goes out shortly after the list's owner adds a gift (the page
+// asks api/wishlist-watch.js to, see planListNotify), and a daily sweep there
+// picks up anything that didn't — removals on their own, a failed send, an
+// owner who closed the page before the nudge went.
 //
 // Who follows whom is NOT kept on the event doc, which every guest can read:
 // following a list is a strong hint about whose name you drew. It lives in
 // `wishlistWatches`, a collection only the server reads and writes, one doc
 // per (event, follower, list):
-//   { eventId, watcher, target, token, seen: [{ id, text }], createdAt, sentAt? }
+//   { eventId, watcher, target, token, seen: [{ id, text }], createdAt, sentAt?, notifiedAt? }
+// (`notifiedAt`, ms: when an add last emailed this follow — see NOTIFY_COOLDOWN_MS.)
 // `token` is the follow's secret: the follower's browser holds it, and the
 // "stop" link in each email carries it. Nothing reads follows back out — not
 // for other guests, and not for the person being followed (api/wishlist-watch.js).
@@ -104,11 +108,32 @@ export function planWatchDigest(event, watches) {
   return { mail, drop };
 }
 
+/** An add won't email the same follow twice inside this; the next add or the daily sweep carries it. */
+export const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
+
+/**
+ * The emails to send right after `target`'s list changed: one per follower of
+ * that list who has something *added* since they last heard (removals alone
+ * wait for the daily sweep), and who wasn't emailed about it in the last
+ * NOTIFY_COOLDOWN_MS — so someone adding and deleting over and over can't
+ * flood their followers' inboxes. Same shape as planWatchDigest.
+ */
+export function planListNotify(event, watches, target, now = Date.now()) {
+  const mine = (Array.isArray(watches) ? watches : []).filter((w) => w && w.target === target);
+  const { mail, drop } = planWatchDigest(event, mine);
+  const fresh = mail.filter((m) => {
+    const w = mine.find((x) => x.id === m.watchIds[0]);
+    const last = Number(w?.notifiedAt) || 0;
+    return m.lists.some((l) => l.added.length > 0) && !(now - last < NOTIFY_COOLDOWN_MS);
+  });
+  return { mail: fresh, drop };
+}
+
 const escapeHtml = (s) =>
   String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The daily email to one follower. `lists` as planWatchDigest builds them. */
-export function wishlistUpdateEmail({ name, eventTitle, eventId, watcher, lists }) {
+export function wishlistUpdateEmail({ name, eventTitle, eventId, watcher, lists, instant = false }) {
   const title = eventTitle || 'Secret Santa';
   const firstName = String(name || '').trim().split(/\s+/)[0];
   const link = wishlistLink(eventId, watcher);
@@ -139,7 +164,7 @@ export function wishlistUpdateEmail({ name, eventTitle, eventId, watcher, lists 
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:520px;margin:0 auto;padding:2rem;">
       <h1 style="font-size:1.5rem;color:#4f46e5;margin:0 0 0.5rem;">Rally</h1>
       <p style="color:#525252;margin:0 0 1rem;">Hey${firstName ? ` ${escapeHtml(firstName)}` : ''}! 🎄</p>
-      <p style="color:#1f2937;margin:0 0 1rem;">${lists.length === 1 ? 'A wishlist you follow' : 'Wishlists you follow'} for <strong>${escapeHtml(title)}</strong> changed today.</p>
+      <p style="color:#1f2937;margin:0 0 1rem;">${lists.length === 1 ? 'A wishlist you follow' : 'Wishlists you follow'} for <strong>${escapeHtml(title)}</strong> ${instant ? 'just changed' : 'changed today'}.</p>
       ${lists.map(section).join('')}
       <div style="text-align:center;margin:1.25rem 0;">
         <a href="${escapeHtml(link)}" style="display:inline-block;background:#166534;color:#fff;padding:0.7rem 1.5rem;border-radius:8px;text-decoration:none;font-weight:700;">Open the wishlists</a>

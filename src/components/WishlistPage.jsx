@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { doc, onSnapshot, updateDoc, FieldPath } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -124,6 +124,41 @@ function useWishlistWatch(eventId, meKey, canEmail) {
   return { watching: new Set(Object.keys(follows)), canEmail, busyKey, error, setWatching };
 }
 
+// After the owner adds a gift, ask the server to email the list's followers.
+// Held for a short quiet spell so a run of adds makes one email, and sent at
+// once if the page is hidden or closed first. `keepalive` lets it outlive the page.
+const NOTIFY_DELAY_MS = 20 * 1000;
+function useNotifyFollowers(eventId) {
+  const pending = useRef(null); // { target, timer }
+  const flush = useCallback(() => {
+    const p = pending.current;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pending.current = null;
+    fetch('/api/wishlist-watch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventId, target: p.target, notify: true }),
+      keepalive: true,
+    }).catch(() => { /* the daily sweep catches it */ });
+  }, [eventId]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [flush]);
+  return useCallback((target) => {
+    if (pending.current && pending.current.target !== target) flush();
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { target, timer: setTimeout(flush, NOTIFY_DELAY_MS) };
+  }, [flush]);
+}
+
 function WatchToggle({ person, watch }) {
   const first = person.name.split(/\s+/)[0];
   const on = watch.watching.has(person.key);
@@ -146,7 +181,7 @@ function WatchToggle({ person, watch }) {
       </button>
       <span className={styles.watchNote}>
         {on
-          ? <>We’ll email you once a day when {first} changes this list. Only you can see this · <button type="button" className={styles.linkBtn} disabled={busy} onClick={() => watch.setWatching(person.key, false)} data-testid={`unwatch-${person.key}`}>Stop updates</button></>
+          ? <>We’ll email you when {first} adds something to this list. Only you can see this · <button type="button" className={styles.linkBtn} disabled={busy} onClick={() => watch.setWatching(person.key, false)} data-testid={`unwatch-${person.key}`}>Stop updates</button></>
           : <>Get an email when {first} adds or removes something. Nobody — {first} included — can see who follows a list.</>}
       </span>
       {error && <p role="status" className={`${styles.status} ${styles.statusError}`} data-testid={`watch-error-${person.key}`}>{error}</p>}
@@ -255,6 +290,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
   const me = people.find((p) => p.key === meKey) || null;
   const others = people.filter((p) => p.key !== meKey);
   const watch = useWishlistWatch(eventId, meKey, String(event.members?.[meKey]?.email || '').includes('@'));
+  const notifyFollowers = useNotifyFollowers(eventId);
 
   function pick(key) {
     setChosen(key);
@@ -292,6 +328,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
       return;
     }
     if (await save([...me.wishes, wish], 'Added to your list.')) {
+      notifyFollowers(meKey);
       setText('');
       setLink('');
     }
