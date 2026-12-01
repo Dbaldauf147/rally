@@ -31,8 +31,16 @@ const db = {
 };
 
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));
+let tokenClaims = {};
 vi.mock('firebase-admin/auth', () => ({
-  getAuth: () => ({ verifyIdToken: async (t) => { if (t !== 'good') throw new Error('bad'); return { uid: 'u1' }; } }),
+  getAuth: () => ({ verifyIdToken: async (t) => { if (t !== 'good') throw new Error('bad'); return { uid: 'u1', ...tokenClaims }; } }),
+}));
+const sent = [];
+let mailOn = false;
+let mailResult = { ok: true };
+vi.mock('../lib/mailer.js', () => ({
+  mailConfigured: () => mailOn,
+  sendOne: async (m) => { sent.push(m); return mailResult; },
 }));
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
 
@@ -46,7 +54,7 @@ const call = async (body, { token = 'good', method = 'POST', auth } = {}) => {
 const guests = (n, tag = 'g') => Array.from({ length: n }, (_, i) => ({ id: `${tag}${i}`, firstName: `${tag}${i}` }));
 const backups = () => [...docs.entries()].filter(([k]) => k.startsWith('weddingBackups/u1/snapshots/') && k.split('/').length === 4).map(([k, v]) => ({ id: k.split('/').pop(), ...v }));
 
-beforeEach(() => { docs.clear(); nextId = 0; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-26T15:00:00Z')); });
+beforeEach(() => { docs.clear(); nextId = 0; sent.length = 0; mailOn = false; mailResult = { ok: true }; tokenClaims = {}; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-26T15:00:00Z')); });
 afterEach(() => { vi.useRealTimers(); delete process.env.CRON_SECRET; });
 
 describe('restore point rules', () => {
@@ -239,5 +247,82 @@ describe('/api/wedding-backup', () => {
     docs.set('weddingBackups/u1/snapshots/b', { at: old + HOUR, fingerprint: 'b', mainCount: 2 });
     await takeSnapshot(db, 'u1', { weddingContacts: guests(3) }, 'daily');
     expect(backups().map((b) => b.id).sort()).toEqual(['auto1', 'b']);
+  });
+});
+
+describe('emailed copies', () => {
+  const wedding = () => ({ email: 'dan@example.com', weddingContacts: guests(3), weddingVenues: [{ id: 'v1', name: 'Harbor Hall' }], weddingGmail: { email: 'x' } });
+  const daily = () => call(undefined, { method: 'GET', auth: '' });
+
+  it('"Email me a copy" goes to the signed-in person’s own verified address, with the whole wedding attached', async () => {
+    mailOn = true;
+    docs.set('users/u1', wedding());
+    tokenClaims = { email: 'Dan@Example.com', email_verified: true };
+    const res = await call({ action: 'email' });
+    expect(res.body).toEqual({ sent: true, to: 'dan@example.com' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('dan@example.com');
+    expect(sent[0].subject).toBe('Rally wedding backup · 2026-11-26 · 3 guests, 1 venue');
+    const file = JSON.parse(sent[0].attachments[0].content);
+    expect(sent[0].attachments[0].filename).toBe('wedding-backup-2026-11-26.json');
+    expect(file.wedding.weddingContacts).toEqual(guests(3));
+    expect(file.wedding.weddingVenues).toEqual([{ id: 'v1', name: 'Harbor Hall' }]);
+    expect(file.wedding.weddingGmail).toBeUndefined();
+    expect(sent[0].html).toContain('Guest list: 3 guests');
+  });
+
+  it('never to an address it can’t trust, and says when email isn’t set up or fails', async () => {
+    docs.set('users/u1', wedding());
+    tokenClaims = { email: 'dan@example.com', email_verified: false };
+    mailOn = true;
+    expect((await call({ action: 'email' })).code).toBe(400);
+    tokenClaims = { email: 'dan@example.com', email_verified: true };
+    mailOn = false;
+    expect((await call({ action: 'email' })).code).toBe(503);
+    mailOn = true;
+    mailResult = { ok: false, error: 'refused' };
+    expect((await call({ action: 'email' })).code).toBe(502);
+  });
+
+  it('the daily run emails the owner the first time, then at most weekly and only when something changed', async () => {
+    mailOn = true;
+    docs.set('users/u1', wedding());
+    await daily();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('dan@example.com');
+    expect(docs.get('weddingBackups/u1').emailedTo).toBe('dan@example.com');
+
+    vi.setSystemTime(new Date('2026-11-28T15:00:00Z')); // two days on, changed: not yet
+    docs.set('users/u1', { ...wedding(), weddingVenues: [] });
+    await daily();
+    expect(sent).toHaveLength(1);
+
+    vi.setSystemTime(new Date('2026-12-04T15:00:00Z')); // a week on, changed: yes
+    await daily();
+    expect(sent).toHaveLength(2);
+
+    vi.setSystemTime(new Date('2026-12-12T15:00:00Z')); // another week, unchanged: no
+    await daily();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('a failed send is tried again the next day', async () => {
+    mailOn = true;
+    mailResult = { ok: false, error: 'boom' };
+    docs.set('users/u1', wedding());
+    await daily();
+    expect(docs.get('weddingBackups/u1')).toBeUndefined();
+    mailResult = { ok: true };
+    vi.setSystemTime(new Date('2026-11-27T15:00:00Z'));
+    await daily();
+    expect(sent).toHaveLength(2);
+    expect(docs.get('weddingBackups/u1').emailedAt).toBeTruthy();
+  });
+
+  it('nobody without a wedding gets one', async () => {
+    mailOn = true;
+    docs.set('users/u1', { email: 'someone@example.com', reachOuts: [] });
+    await daily();
+    expect(sent).toHaveLength(0);
   });
 });

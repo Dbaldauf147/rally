@@ -119,6 +119,21 @@ export function WeddingBackups({ user, listName, currentCount, perGuest, onClose
     }
   };
 
+  // The wedding as it is now, emailed as the same file to your own address.
+  const emailCopy = async () => {
+    setBusy('now:mail');
+    setError('');
+    setDone('');
+    try {
+      const { to } = await callBackupApi(user, { action: 'email' });
+      setDone(`Emailed a copy of the whole wedding to ${to}.`);
+    } catch (err) {
+      setError(`Couldn’t email it: ${err.message}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
   const usable = (backups || []).filter((b) => b[countKey] > 0 || (b.parts || []).length > 0);
 
   return (
@@ -138,7 +153,13 @@ export function WeddingBackups({ user, listName, currentCount, perGuest, onClose
             <button type="button" className={styles.toolButton} disabled={!!busy} onClick={() => download(null)} data-testid="backup-download-now">
               {busy === 'now:dl' ? 'Preparing…' : '⬇ Download everything now'}
             </button>
-            <span className={styles.modalHint} style={{ margin: 0 }}>A file of the whole wedding as it is now, to keep on your computer.</span>
+            <button type="button" className={styles.toolButton} disabled={!!busy} onClick={emailCopy} data-testid="backup-email-now">
+              {busy === 'now:mail' ? 'Sending…' : '✉ Email me a copy'}
+            </button>
+            <span className={styles.modalHint} style={{ margin: 0 }}>
+              A file of the whole wedding as it is now, to keep outside Rally. A copy is also emailed to the owner each
+              week the wedding changes.
+            </span>
           </div>
           <p className={styles.modalHint}>
             {perGuest
