@@ -10,6 +10,10 @@
    Confirmed is counted in full and someone marked Not coming isn't counted at
    all — their answer beats the guess.
 
+   The whole estimate can be switched off (`on: false`, kept as
+   `weddingDeclineOn`): then no rate applies anywhere — not even group E's —
+   and only guests marked Not coming drop out.
+
    Each group's number is rounded on its own and the total is their sum, so
    the chips in a row add up to the figure beside Expected. Pure, for testing
    without React. */
@@ -47,7 +51,7 @@ export const groupRate = (name, overall, groupRates) => ownGroupRate(name, group
  * `field` is the column the guests are grouped by ('group' or 'group2').
  * byGroup is keyed by group name, '' for guests with none.
  */
-export function expectedAttendance(guests, rate, { groupRates = {}, field = 'group' } = {}) {
+export function expectedAttendance(guests, rate, { groupRates = {}, field = 'group', on = true } = {}) {
   const list = Array.isArray(guests) ? guests : [];
   const byGroup = new Map();
   for (const g of list) {
@@ -62,14 +66,14 @@ export function expectedAttendance(guests, rate, { groupRates = {}, field = 'gro
   const sum = { total: 0, confirmed: 0, declined: 0, open: 0, expected: 0 };
   let guessed = false;
   for (const [name, b] of byGroup) {
-    b.rate = groupRate(name, rate, groupRates);
+    b.rate = on ? groupRate(name, rate, groupRates) : null;
     if (b.rate !== null) guessed = true;
     b.expected = b.confirmed + (b.rate === null ? b.open : Math.round(b.open * (1 - b.rate / 100)));
     for (const k of Object.keys(sum)) sum[k] += b[k];
   }
   return {
     total: sum.total, confirmed: sum.confirmed, declined: sum.declined, open: sum.open,
-    rate: normalizeDeclineRate(rate),
+    rate: on ? normalizeDeclineRate(rate) : null,
     // Whether any rate at all was applied — false means the figure is just
     // everyone who hasn't said no.
     guessed,

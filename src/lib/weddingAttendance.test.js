@@ -73,3 +73,20 @@ describe('expected attendance', () => {
     expect(expectedAttendance(undefined, 20)).toMatchObject({ total: 0, expected: 0 });
   });
 });
+
+describe('the on/off switch', () => {
+  it('applies no rate at all when off — not even group E — and only Not coming drops out', async () => {
+    const guests = [
+      { group: 'A - Must invite' }, { group: 'A - Must invite' }, { group: 'A - Must invite', status: 'Not coming' },
+      { group: "E - Inviting but won't come" },
+    ];
+    const on = expectedAttendance(guests, 50);
+    expect(on.expected).toBe(1);
+    expect(on.guessed).toBe(true);
+    const off = expectedAttendance(guests, 50, { on: false });
+    expect(off.expected).toBe(3);
+    expect(off.guessed).toBe(false);
+    expect(off.rate).toBe(null);
+    expect(off.byGroup.get("E - Inviting but won't come").expected).toBe(1);
+  });
+});
