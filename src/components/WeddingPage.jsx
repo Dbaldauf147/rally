@@ -293,6 +293,7 @@ const DESTINATION_OPTIONS = ['Yes', 'Maybe', 'No'];
 // "3 yes · 1 maybe · 2 no" — maybe only appears once someone is one.
 const destSplitText = (n) => `${n?.yes || 0} yes${n?.maybe ? ` · ${n.maybe} maybe` : ''} · ${n?.no || 0} no`;
 const DEST_SPLIT_KEY = 'rally.wedding.destSplit';
+const EXPECTED_VIEW_KEY = 'rally.wedding.expectedView';
 
 // What the lettered tiers mean until you say otherwise. A group's description
 // shows in the legend and as a hover tooltip; once edited (or carried over by
@@ -446,6 +447,17 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     try { localStorage.setItem(DEST_SPLIT_KEY, v ? '0' : '1'); } catch { /* not kept */ }
     return !v;
   });
+  // Expected view: the group chips show how many are expected to come (each
+  // count less its group's "won't come" %) instead of the raw count. Per device,
+  // off until switched on. The per-group % boxes stay hidden until asked for.
+  const [showExpected, setShowExpected] = useState(() => {
+    try { return localStorage.getItem(EXPECTED_VIEW_KEY) === '1'; } catch { return false; }
+  });
+  const toggleExpected = () => setShowExpected((v) => {
+    try { localStorage.setItem(EXPECTED_VIEW_KEY, v ? '0' : '1'); } catch { /* not kept */ }
+    return !v;
+  });
+  const [editGroupRates, setEditGroupRates] = useState(false);
   // Outline kinds switched off in the key ({ group, couple }: true = hidden),
   // saved as weddingOutlinesHidden. Hiding one only drops its boxes — group
   // view still keeps the rows together.
@@ -2435,6 +2447,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               const label = name || 'Not grouped';
               const on = filterValues(columnFilters[field]).includes(summaryFilterValue(val));
               const exp = (field === 'group' ? attendance : attendance2).byGroup.get(name)?.expected ?? n;
+              const shownN = showExpected ? exp : n;
               const own = ownGroupRate(name, groupRates);
               const fallback = defaultGroupRate(name, declineRate);
               return (
@@ -2447,17 +2460,18 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                     title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this — pick more than one to see them together`}
                   >
                     <span className={styles.summaryChipKey}>{label}</span>
-                    <span className={styles.summaryChipCount}>{n}</span>
-                    {exp !== n && (
-                      <span className={styles.summaryChipExpected} data-testid="chip-expected" title="Expected to attend">≈ {exp}</span>
-                    )}
+                    <span
+                      className={styles.summaryChipCount}
+                      data-testid="chip-count"
+                      title={exp !== n ? `${n} on the list, about ${exp} expected to attend` : undefined}
+                    >{showExpected && exp !== n ? `≈ ${shownN}` : shownN}</span>
                     {showDestSplit && (
                       <span className={styles.summaryChipDest} data-testid="dest-split">
                         {destSplitText(destSplit.by[field].get(val))}
                       </span>
                     )}
                   </button>
-                  {field === 'group' && (
+                  {field === 'group' && editGroupRates && (
                     <label className={styles.groupRate} title={`Share of ${label} who won't accept or attend. Leave blank to use ${fallback === null ? 'the overall %' : `${fallback}%`}.`}>
                       <input
                         type="text"
@@ -2484,7 +2498,9 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               );
             })}
             <span className={styles.summaryTotal}>
-              {shownContacts.length} total
+              {showExpected && attendance.guessed
+                ? `≈ ${(field === 'group' ? attendance : attendance2).expected} expected of ${shownContacts.length}`
+                : `${shownContacts.length} total`}
               {showDestSplit && ` · ${destSplitText(destSplit.total)}`}
             </span>
             {field === 'group' && (
@@ -2495,6 +2511,16 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                 aria-pressed={showDestSplit}
                 title="Show how many in each group are Yes, Maybe and No for Destination"
               >Destination: {showDestSplit ? 'On' : 'Off'}</button>
+            )}
+            {field === 'group' && (
+              <button
+                type="button"
+                className={`${styles.summaryToggle} ${showExpected ? styles.summaryToggleOn : ''}`}
+                onClick={toggleExpected}
+                aria-pressed={showExpected}
+                data-testid="expected-toggle"
+                title="Show each group's count after taking off the % expected not to come"
+              >Expected: {showExpected ? 'On' : 'Off'}</button>
             )}
           </div>
         ))}
@@ -2517,6 +2543,14 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
             />
             <span>% won&apos;t accept or attend, unless a group has its own</span>
           </label>
+          <button
+            type="button"
+            className={`${styles.summaryToggle} ${editGroupRates ? styles.summaryToggleOn : ''}`}
+            onClick={() => setEditGroupRates((v) => !v)}
+            aria-pressed={editGroupRates}
+            data-testid="edit-group-rates"
+            title="Show a % box beside each group so it can have its own rate"
+          >{editGroupRates ? 'Done' : 'Set % per group'}</button>
           <span className={styles.summaryTotal} data-testid="attendance-expected">
             {!attendance.guessed
               ? `${attendance.expected} expected — set a % to estimate declines`
