@@ -193,8 +193,9 @@ const ALL_COLUMNS = [
   // categories doesn't interleave them.
   { key: 'subcategory', label: 'Subcategory', defaultWidth: 150, sortBy: (c) => (c.subcategory ? [c.category, c.subcategory] : '') },
   { key: 'guestOf', label: 'Guest Of', defaultWidth: 140, sortBy: (c) => (c.guestOf || '').toLowerCase() },
-  // Would they be invited if it's a destination wedding: Yes, Maybe, No or not decided.
-  { key: 'destination', label: 'Destination', defaultWidth: 120, sortBy: (c) => (c.destination || '').toLowerCase() },
+  // Would they be invited if it's a destination wedding: Yes, Maybe, Unlikely, No or not decided.
+  // Sorted most to least likely, undecided last.
+  { key: 'destination', label: 'Destination', defaultWidth: 120, sortBy: (c) => { const i = DESTINATION_OPTIONS.indexOf(c.destination); return i < 0 ? DESTINATION_OPTIONS.length : i; } },
   // Side of the family — free-form ("Mom's side", "Baldauf side"), its own list.
   { key: 'side', label: 'Side', defaultWidth: 150, sortBy: (c) => (c.side || '').toLowerCase() },
   // Household / party (lib/weddingParty.js). Sorted by the table itself, not
@@ -289,9 +290,9 @@ const SEED_FLAG_KEY = 'rally.weddingContacts.seeded';
 const MAIN_LIST_KEY = 'weddingContacts';
 const SECOND_LIST_KEY = 'weddingContactsV2';
 const GUEST_OF_OPTIONS = ['Dan', 'Joanne'];
-const DESTINATION_OPTIONS = ['Yes', 'Maybe', 'No'];
+const DESTINATION_OPTIONS = ['Yes', 'Maybe', 'Unlikely', 'No'];
 // "3 yes · 1 maybe · 2 no" — maybe only appears once someone is one.
-const destSplitText = (n) => `${n?.yes || 0} yes${n?.maybe ? ` · ${n.maybe} maybe` : ''} · ${n?.no || 0} no`;
+const destSplitText = (n) => `${n?.yes || 0} yes${n?.maybe ? ` · ${n.maybe} maybe` : ''}${n?.unlikely ? ` · ${n.unlikely} unlikely` : ''} · ${n?.no || 0} no`;
 const DEST_SPLIT_KEY = 'rally.wedding.destSplit';
 
 // What the lettered tiers mean until you say otherwise. A group's description
@@ -1164,18 +1165,18 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     return { category: build('category'), group: build('group'), group2: build('group2') };
   }, [shownContacts]);
 
-  // Destination yes / maybe / no inside each group value, and overall — what the By
+  // Destination yes / maybe / unlikely / no inside each group value, and overall — what the By
   // group rows show when the Destination toggle is on.
   const destSplit = useMemo(() => {
-    const total = { yes: 0, maybe: 0, no: 0 };
+    const total = { yes: 0, maybe: 0, unlikely: 0, no: 0 };
     const by = { group: new Map(), group2: new Map() };
     for (const c of shownContacts) {
-      const d = { Yes: 'yes', Maybe: 'maybe', No: 'no' }[c.destination] || '';
+      const d = { Yes: 'yes', Maybe: 'maybe', Unlikely: 'unlikely', No: 'no' }[c.destination] || '';
       if (!d) continue;
       total[d] += 1;
       for (const field of ['group', 'group2']) {
         const k = (c[field] || '').trim() || '—';
-        if (!by[field].has(k)) by[field].set(k, { yes: 0, maybe: 0, no: 0 });
+        if (!by[field].has(k)) by[field].set(k, { yes: 0, maybe: 0, unlikely: 0, no: 0 });
         by[field].get(k)[d] += 1;
       }
     }
@@ -2479,7 +2480,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                 className={`${styles.summaryToggle} ${showDestSplit ? styles.summaryToggleOn : ''}`}
                 onClick={toggleDestSplit}
                 aria-pressed={showDestSplit}
-                title="Show how many in each group are Yes, Maybe and No for Destination"
+                title="Show how many in each group are Yes, Maybe, Unlikely and No for Destination"
               >Destination: {showDestSplit ? 'On' : 'Off'}</button>
             )}
           </div>
