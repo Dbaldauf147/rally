@@ -35,8 +35,11 @@ export function splitName(name) {
   };
 }
 
-/** A friend's parts: the stored ones while they still spell the name. */
-export function namePartsOf(friend) {
+/**
+ * The parts a friend stores, while they still spell its name; otherwise null
+ * (none stored, or the name was changed somewhere that didn't write them).
+ */
+export function storedNameParts(friend) {
   const stored = {
     firstName: tidy(friend?.firstName),
     middleName: tidy(friend?.middleName),
@@ -44,5 +47,10 @@ export function namePartsOf(friend) {
   };
   const name = tidy(friend?.name);
   if (joinName(stored) && (!name || joinName(stored) === name)) return stored;
-  return splitName(name);
+  return null;
+}
+
+/** A friend's parts: the stored ones while they still spell the name. */
+export function namePartsOf(friend) {
+  return storedNameParts(friend) || splitName(friend?.name);
 }

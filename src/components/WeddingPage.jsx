@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { arrayRemove, arrayUnion, collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE } from '../native';
@@ -32,7 +32,7 @@ import { IMPORT_FIELDS, FIELD_LABELS, parsePastedCells, autoDetectMappings, look
 import { applyGuestMerge, findGuestDuplicateGroups } from '../lib/weddingGuestMerge';
 import { commitFriendMerge } from '../lib/friendMergeWrite';
 import { GuestDuplicatesModal, GuestMergeModal } from './WeddingGuestMerge';
-import { guestNameFromFriend, withFriendNames } from '../lib/weddingGuestNames';
+import { friendPartsFromGuests, guestNameFromFriend, withFriendNames } from '../lib/weddingGuestNames';
 import { saveGuestLists, guestsCollection, moveGuestListsToDocuments, repairGuestListCopy } from '../lib/weddingGuestStore';
 import { GuestListGuardError, usesGuestDocs, inListOrder, sameGuests } from '../lib/weddingGuestSave';
 import { WeddingBackups } from './WeddingBackups';
@@ -1066,6 +1066,18 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contacts, friendsById, loading, user, isEditor]);
 
+  /* Contacts made from a guest before they stored first / middle / last get
+     the guest's split, so the Friends pop-up shows a two-word first name
+     ("Mary Ann") in the first-name box instead of guessing "Ann" is a middle
+     name. Once written they're stored, so this finds nothing next time. */
+  useEffect(() => {
+    if (loading || !user || isEditor) return;
+    for (const { id, ...parts } of friendPartsFromGuests(contacts, friendsById)) {
+      updateDoc(doc(db, 'users', user.uid, 'friends', id), parts)
+        .catch((err) => console.warn('Saving a contact’s name parts failed:', err.message));
+    }
+  }, [contacts, friendsById, loading, user, isEditor]);
+
   const friendsSorted = useMemo(
     () => [...friends].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
     [friends],
@@ -2089,7 +2101,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     // A new wedding group starts them at the end of it.
     if (partyKey(guest.party) !== partyKey(patch.party)) patch.partyOrder = null;
     // First and last only, the same as withFriendNames.
-    const want = guestNameFromFriend(friend);
+    const want = guestNameFromFriend(friend, guest);
     if (want && (want.firstName !== (guest.firstName || '').trim() || want.lastName !== (guest.lastName || '').trim())) {
       Object.assign(patch, want);
     }

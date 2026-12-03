@@ -15,6 +15,7 @@ import { db } from '../firebase';
 export { pad2, parseLooseDate, validParts, normalizeAnnualDate, formatAnnualDate, annualDateInfo, yearsSince, anniversaryYearsLabel } from './looseDate';
 import { parseLooseDate, validParts, pad2, normalizeAnnualDate } from './looseDate';
 import { kidsForSaving } from './friendKids';
+import { joinName } from './friendName';
 
 
 // Storage normalizers — anything unparseable becomes '' rather than corrupting
@@ -51,8 +52,16 @@ export async function addFriend(uid, data) {
   const cleanedAddresses = (data.addresses || [])
     .map(a => ({ label: (a.label || '').trim(), value: (a.value || '').trim() }))
     .filter(a => a.value);
+  const parts = {
+    firstName: (data.firstName || '').trim().replace(/\s+/g, ' '),
+    middleName: (data.middleName || '').trim().replace(/\s+/g, ' '),
+    lastName: (data.lastName || '').trim().replace(/\s+/g, ' '),
+  };
   await setDoc(doc(db, 'users', uid, 'friends', id), {
     name: data.name.trim(),
+    // First / middle / last, when the caller knows them (a wedding guest
+    // does). Only kept when they spell the name (lib/friendName.js).
+    ...(joinName(parts) && joinName(parts) === joinName({ firstName: data.name }) ? parts : {}),
     // How the name is said — "AH-nya" for Ania. Only written when given, so
     // imports don't stamp an empty field on every contact.
     ...(data.soundsLike?.trim() ? { soundsLike: data.soundsLike.trim() } : {}),

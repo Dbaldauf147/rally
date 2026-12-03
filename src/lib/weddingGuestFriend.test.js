@@ -34,8 +34,13 @@ describe('friendDataFromGuest', () => {
     const g = { firstName: 'Jo', lastName: 'Doe', address: '1 Main St', city: 'Austin', state: 'TX', zip: '78701', email: 'jo@d.com', phone: '555' };
     expect(guestAddressLine(g)).toBe('1 Main St, Austin, TX 78701');
     expect(friendDataFromGuest(g)).toEqual({
-      name: 'Jo Doe', email: 'jo@d.com', phone: '555',
+      name: 'Jo Doe', firstName: 'Jo', middleName: '', lastName: 'Doe', email: 'jo@d.com', phone: '555',
       addresses: [{ label: 'Home', value: '1 Main St, Austin, TX 78701' }],
+    });
+  });
+  it('keeps a two-word first name as the first name', () => {
+    expect(friendDataFromGuest({ firstName: 'Mary  Ann', lastName: 'Smith' })).toMatchObject({
+      firstName: 'Mary Ann', middleName: '', lastName: 'Smith',
     });
   });
   it('leaves addresses empty with no address', () => {
