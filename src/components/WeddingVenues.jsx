@@ -373,6 +373,8 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   // where each of its columns goes (null = the automatic guess).
   const [pasteText, setPasteText] = useState(null);
   const [pasteHeader, setPasteHeader] = useState(null);
+  // Off: an import only adds, and venues already on the list are left as they are.
+  const [pasteUpdate, setPasteUpdate] = useState(false);
   const [pasteMap, setPasteMap] = useState(null);
   const fileRef = useRef(null);
   // The rows ticked for a bulk change, and the change being set up.
@@ -849,6 +851,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
     setPasteText(text);
     setPasteHeader(null);
     setPasteMap(null);
+    setPasteUpdate(false);
   };
   const closePaste = () => setPasteText(null);
 
@@ -1013,13 +1016,13 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   const pastePlan = useMemo(() => {
     if (pasteText === null || !pasteBody.length) return null;
     const { keys } = resolveMapping(colConfig, (i) => `c_preview${i}`);
-    return planVenuePaste(venues, pasteBody, keys, { areas });
+    return planVenuePaste(venues, pasteBody, keys, { areas, skipExisting: !pasteUpdate });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pasteText, pasteBody, mapping, venues, colConfig, areas]);
+  }, [pasteText, pasteBody, mapping, venues, colConfig, areas, pasteUpdate]);
 
   const applyPaste = async () => {
     const { config, keys } = resolveMapping(colConfig);
-    const { list, added, updated, skipped } = planVenuePaste(venuesRef.current, pasteBody, keys, { makeId: newVenueId, areas });
+    const { list, added, updated, skipped, duplicates } = planVenuePaste(venuesRef.current, pasteBody, keys, { makeId: newVenueId, areas, skipExisting: !pasteUpdate });
     closePaste();
     try {
       setColConfig(config);
@@ -1027,6 +1030,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
       const parts = [];
       if (added.length) parts.push(`${added.length} venue${added.length === 1 ? '' : 's'} added`);
       if (updated.length) parts.push(`${updated.length} updated`);
+      if (duplicates) parts.push(`${duplicates} already on the list left alone`);
       if (skipped) parts.push(`${skipped} row${skipped === 1 ? '' : 's'} with no venue name skipped`);
       setMessage({ type: 'ok', text: `${parts.join(' · ') || 'Nothing new in that paste'}.` });
     } catch (err) {
@@ -1597,7 +1601,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
           </div>
         </div>
       )}
-      <p className={styles.muted + ' ' + vs.tableHint}>Tick venues to change, export or delete several at once. Flag a venue in the first column to tag it as a place to visit. Click a cell to edit it, or a venue name to search Google for it (✎ renames). Copy a range from Google Sheets or Excel and paste it onto the page to add or update venues.</p>
+      <p className={styles.muted + ' ' + vs.tableHint}>Tick venues to change, export or delete several at once. Flag a venue in the first column to tag it as a place to visit. Click a cell to edit it, or a venue name to search Google for it (✎ renames). Copy a range from Google Sheets or Excel and paste it onto the page to add venues.</p>
 
       {pasteText !== null && (
         <div className={styles.modalOverlay} onClick={closePaste}>
@@ -1610,8 +1614,8 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
               <p className={styles.modalHint}>
                 Choose an Excel or CSV file — an export from this page works as it is — or copy a range of cells from
                 Google Sheets or Excel and paste it below, then say where each column goes.
-                Venues already on the list (same name or email) are updated with the new values; blank cells leave
-                what's there alone. Everything else is added.
+                Venues already on the list (same name or email) are skipped and keep their values; everything else
+                is added.
               </p>
               <p className={vs.importFile}>
                 <button type="button" className={styles.modalSecondary} onClick={() => fileRef.current?.click()}>Choose a file…</button>
@@ -1640,6 +1644,10 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
                   <label className={styles.modalCheckRow}>
                     <input type="checkbox" checked={hasHeader} onChange={(e) => { setPasteHeader(e.target.checked); setPasteMap(null); }} />
                     First row is headings
+                  </label>
+                  <label className={styles.modalCheckRow} title="Each filled-in cell replaces that venue's value; blank cells leave it alone">
+                    <input type="checkbox" checked={pasteUpdate} onChange={(e) => setPasteUpdate(e.target.checked)} />
+                    Also update venues already on the list
                   </label>
                   <div className={styles.mapScroll}>
                     <table className={styles.mapTable}>
@@ -1674,7 +1682,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
             <div className={styles.modalFooter}>
               <span className={styles.modalCount}>
                 {!pastePlan ? 'Paste cells to begin'
-                  : `${pastePlan.added.length} new · ${pastePlan.updated.length} updated${pastePlan.skipped ? ` · ${pastePlan.skipped} without a name skipped` : ''}`}
+                  : `${pastePlan.added.length} new · ${pasteUpdate ? `${pastePlan.updated.length} updated` : `${pastePlan.duplicates} already on the list skipped`}${pastePlan.skipped ? ` · ${pastePlan.skipped} without a name skipped` : ''}`}
               </span>
               <button className={styles.modalSecondary} type="button" onClick={closePaste}>Cancel</button>
               <button className={styles.modalPrimary} type="button" onClick={applyPaste} disabled={!pastePlan || !mapping.includes('name') || (!pastePlan.added.length && !pastePlan.updated.length)}>

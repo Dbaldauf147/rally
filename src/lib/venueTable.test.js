@@ -141,6 +141,21 @@ describe('pasting', () => {
     expect(list[0]).toMatchObject({ name: 'The Foundry', phone: '111', location: 'Huntington', status: 'Toured', custom: { c_x: 'yes' } });
     expect(list[1]).toMatchObject({ id: 'new1', name: 'Oheka Castle', phone: '516-555-0000', status: 'Inquired', custom: { c_x: 'pool' } });
   });
+
+  it('with skipExisting, only adds: venues already there and repeated rows are left alone', () => {
+    const existing = [normalizeVenue({ id: 'v1', name: 'The Foundry', phone: '111', location: 'Huntington' })];
+    const rows = [
+      ['Foundry', '222', 'Toured', 'yes'],
+      ['Oheka Castle', '516-555-0000', 'Inquired', ''],
+      ['', '999', '', ''],
+      ['Oheka Castle', '', '', 'pool'],
+    ];
+    const plan = planVenuePaste(existing, rows, ['name', 'phone', 'status', 'c_x'], { makeId: () => 'new1', skipExisting: true });
+    expect(plan).toMatchObject({ added: ['Oheka Castle'], updated: [], skipped: 1, duplicates: 2 });
+    expect(plan.list[0]).toEqual(existing[0]);
+    expect(plan.list[1]).toMatchObject({ id: 'new1', phone: '516-555-0000', status: 'Inquired' });
+    expect(plan.list[1].custom?.c_x).toBeUndefined();
+  });
 });
 
 describe('venueSearchUrl', () => {

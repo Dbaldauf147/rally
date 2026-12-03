@@ -468,12 +468,16 @@ export function guessVenueColumns(rows) {
    whose venue is already on the list updates it: each pasted cell that has
    something in it replaces that cell, and blank cells leave it alone. Rows
    with no venue name are skipped, and rows naming the same venue twice are
-   folded into one. Returns { list, added, updated, skipped }.
+   folded into one. Returns { list, added, updated, skipped, duplicates }.
+
+   With `skipExisting`, the paste only adds: a row whose venue is already on
+   the list — or was named by an earlier row — is left out untouched and
+   counted in `duplicates`.
 
    An Area column names one of the couple's locations (`areas`). It picks
    that location for the venue only when the venue isn't already there, so
    importing an export doesn't turn every matched area into a picked one. */
-export function planVenuePaste(existing, rows, mapping, { makeId, areas = [] } = {}) {
+export function planVenuePaste(existing, rows, mapping, { makeId, areas = [], skipExisting = false } = {}) {
   const withCell = (v, key, val) => {
     if (key !== 'area') return withCellValue(v, key, val);
     const t = val.toLowerCase();
@@ -490,6 +494,7 @@ export function planVenuePaste(existing, rows, mapping, { makeId, areas = [] } =
   const added = [];
   const updated = [];
   let skipped = 0;
+  let duplicates = 0;
   for (const row of rows || []) {
     let draft = normalizeVenue({}, { id: 'paste' });
     let any = false;
@@ -507,6 +512,7 @@ export function planVenuePaste(existing, rows, mapping, { makeId, areas = [] } =
       added.push(draft.name);
       continue;
     }
+    if (skipExisting) { duplicates += 1; continue; }
     let next = list[at];
     cells.forEach(([key, i]) => {
       const val = str(row?.[i]);
@@ -518,7 +524,7 @@ export function planVenuePaste(existing, rows, mapping, { makeId, areas = [] } =
       if (!added.includes(next.name) && !updated.includes(next.name)) updated.push(next.name);
     }
   }
-  return { list, added, updated, skipped };
+  return { list, added, updated, skipped, duplicates };
 }
 
 /* ── One-time: "Holds my guests" → Max guests ──
