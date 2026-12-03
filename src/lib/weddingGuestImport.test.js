@@ -68,6 +68,7 @@ describe('rowToFields', () => {
     expect(rowToFields(['Jane', 'y'], ['firstName', 'destination'])).toEqual({ firstName: 'Jane', destination: 'Yes' });
     expect(rowToFields(['Jane', 'NO'], ['firstName', 'destination'])).toEqual({ firstName: 'Jane', destination: 'No' });
     expect(rowToFields(['Jane', 'maybe'], ['firstName', 'destination'])).toEqual({ firstName: 'Jane', destination: 'Maybe' });
+    expect(rowToFields(['Jane', 'Unlikely'], ['firstName', 'destination'])).toEqual({ firstName: 'Jane', destination: 'Unlikely' });
     expect(rowToFields(['Jane', 'probably'], ['firstName', 'destination'])).toEqual({ firstName: 'Jane' });
     expect(autoDetectMappings(['Name', 'Destination?'])).toEqual(['fullName', 'destination']);
   });
