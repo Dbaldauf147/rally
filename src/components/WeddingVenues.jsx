@@ -4,7 +4,7 @@ import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  VENUE_FIELDS, VENUE_STATUSES, gmailThreadUrl, mergeScannedVenues, newVenueId,
+  VENUE_FIELDS, VENUE_STATUSES, budgetVenueKeys, gmailThreadUrl, mergeScannedVenues, newVenueId,
   cleanMoney, formatAvailableDate, normalizeDateList, normalizeVenue, venueNameKey,
   REACH_VIAS, reachedLabel, withReachedOut, applyEmailVenue, stampStatusChanges, statusSince, withStatusDate,
 } from '../lib/weddingVenues';
@@ -202,7 +202,7 @@ function StatusHistory({ venue, onDate }) {
 
 /* One editable cell. Typing stays local and saves when you leave the cell or
    press Enter (Escape puts it back), so a save never lands mid-word. */
-function EditCell({ venue, col, gmailEmail, onCommit, onPasteGrid, onNoFitWhy, whyHasColumn = false, areas = [] }) {
+function EditCell({ venue, col, gmailEmail, onCommit, onPasteGrid, onNoFitWhy, whyHasColumn = false, areas = [], inBudget = false, onOpenBudget }) {
   const saved = cellValue(venue, col.key);
   const [val, setVal] = useState(saved);
   const [focused, setFocused] = useState(false);
@@ -307,6 +307,9 @@ function EditCell({ venue, col, gmailEmail, onCommit, onPasteGrid, onNoFitWhy, w
         <a className={vs.nameLink} href={venueSearchUrl(venue)} target="_blank" rel="noreferrer" title={`Search Google for ${saved}`}>
           {saved}
         </a>
+        {inBudget && (
+          <button type="button" className={vs.budgetBadge} onClick={onOpenBudget} title="In the Budget tab's venue cost comparison — click to open it" aria-label={`${saved} is in the budget cost comparison — open it`}>B</button>
+        )}
         <button type="button" className={vs.nameEdit} onClick={() => setEditingName(true)} title="Rename" aria-label={`Rename ${saved}`}>✎</button>
       </div>
     );
@@ -339,6 +342,8 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   const [, setSearchParams] = useSearchParams();
   const [venues, setVenues] = useState([]);
   const [dismissed, setDismissed] = useState([]);
+  // Name keys of the venues priced in the Budget tab's cost comparison (they get a B).
+  const [budgeted, setBudgeted] = useState(() => new Set());
   const [gmail, setGmail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -421,6 +426,8 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
       setDismissed(Array.isArray(data.weddingVenueDismissed) ? data.weddingVenueDismissed : []);
       setColConfig(folded.changed ? folded.config : normalizeColumnConfig(data.weddingVenueColumns));
       setAreas(normalizeAreas(data.weddingVenueAreas));
+      const nextBudgeted = budgetVenueKeys(data.weddingBudgetPlan);
+      setBudgeted((prev) => ([...prev].join('\n') === [...nextBudgeted].join('\n') ? prev : nextBudgeted));
       setNoFitList(noFitReasonList(data, folded.venues));
       setLoading(false);
     }, () => setLoading(false));
@@ -821,6 +828,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
   const unmapped = useMemo(() => unmappedVenues(venues.filter((v) => !v.hidden), areas), [venues, areas]);
   // The locations are edited on their own tab, Wedding → Locations.
   const openLocations = () => setSearchParams({ view: 'locations' });
+  const openBudgetCompare = () => setSearchParams({ view: 'budget', budget: 'compare' });
   const filtersOn = Object.values(colFilters).some((x) => String(x || '').trim()) || activePicks(colPicks).length > 0;
   const hiddenCount = venues.filter((v) => v.hidden).length;
   // Hidden ones aren't counted: the button's number is the rows it leads to.
@@ -1591,7 +1599,7 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
                     </td>
                     {visible.map((col) => (
                       <td key={col.key} className={vs.cell}>
-                        <EditCell venue={v} col={col} areas={areas} gmailEmail={gmail?.email} onCommit={(val) => setCell(v, col.key, val)} onPasteGrid={openPaste} onNoFitWhy={() => setNoFitFor({ venue: v, from: 'table' })} whyHasColumn={whyHasColumn} />
+                        <EditCell venue={v} col={col} areas={areas} gmailEmail={gmail?.email} onCommit={(val) => setCell(v, col.key, val)} onPasteGrid={openPaste} onNoFitWhy={() => setNoFitFor({ venue: v, from: 'table' })} whyHasColumn={whyHasColumn} inBudget={col.key === 'name' && budgeted.has(venueNameKey(v.name))} onOpenBudget={openBudgetCompare} />
                       </td>
                     ))}
                   </tr>
