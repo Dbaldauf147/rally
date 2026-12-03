@@ -13,7 +13,9 @@ import { cleanMapsUrl } from './venueMaps.js';
 // The ways of reaching out that can be recorded with the tick.
 export const REACH_VIAS = [{ key: 'email', label: 'Emailed' }, { key: 'website', label: 'Via their website' }];
 
-export const VENUE_STATUSES = ['Researching', 'Inquired', 'Replied', 'Tour scheduled', 'Toured', 'Quote received', 'Booked', 'Not a fit'];
+// 'Inquired - no response' is set by hand (a scan never picks it): the couple
+// wrote, and the venue has gone quiet. A reply found later still moves it on.
+export const VENUE_STATUSES = ['Researching', 'Inquired', 'Inquired - no response', 'Replied', 'Tour scheduled', 'Toured', 'Quote received', 'Booked', 'Not a fit'];
 
 export const VENUE_FIELDS = [
   { key: 'name', label: 'Venue' },

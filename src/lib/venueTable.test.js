@@ -5,7 +5,7 @@ import {
   autoMapVenueHeaders, looksLikeVenueHeader, guessVenueColumns, planVenuePaste, DEFAULT_HIDDEN, venueSearchUrl,
   toggleFavoriteColumn, dropColumn, foldGuestYesNoColumn, allVenueColumns, canDeleteColumn, deleteBuiltinColumn, deletedColumns, restoreColumn,
 } from './venueTable';
-import { normalizeVenue, mergeScannedVenues, normalizeAllInclusive, rangesFromText } from './weddingVenues';
+import { normalizeVenue, mergeScannedVenues, normalizeAllInclusive, rangesFromText, VENUE_STATUSES } from './weddingVenues';
 
 const keys = (cols) => cols.map((c) => c.key);
 
@@ -155,6 +155,23 @@ describe('pasting', () => {
     expect(plan.list[0]).toEqual(existing[0]);
     expect(plan.list[1]).toMatchObject({ id: 'new1', phone: '516-555-0000', status: 'Inquired' });
     expect(plan.list[1].custom?.c_x).toBeUndefined();
+  });
+});
+
+describe('the Inquired - no response status', () => {
+  it('sits between Inquired and Replied, and is read from a sheet', () => {
+    const i = VENUE_STATUSES.indexOf('Inquired - no response');
+    expect([VENUE_STATUSES[i - 1], VENUE_STATUSES[i + 1]]).toEqual(['Inquired', 'Replied']);
+    expect(['Inquired - no response', 'inquired - NO RESPONSE', 'No response', 'no reply', 'inquired no response'].map(matchStatus))
+      .toEqual(Array(5).fill('Inquired - no response'));
+    expect(matchStatus('Inquired')).toBe('Inquired');
+    expect(normalizeVenue({ name: 'A', status: 'Inquired - no response' }).status).toBe('Inquired - no response');
+  });
+
+  it('is kept when a scan still sees only the inquiry, and moves on when the venue replies', () => {
+    const cur = [normalizeVenue({ id: 'v1', name: 'Pridwin', email: 'hello@pridwin.com', status: 'Inquired - no response' })];
+    expect(mergeScannedVenues(cur, [{ name: 'Pridwin', email: 'hello@pridwin.com', status: 'Inquired' }]).list[0].status).toBe('Inquired - no response');
+    expect(mergeScannedVenues(cur, [{ name: 'Pridwin', email: 'hello@pridwin.com', status: 'Replied' }]).list[0].status).toBe('Replied');
   });
 });
 

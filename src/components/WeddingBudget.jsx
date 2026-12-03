@@ -1308,7 +1308,7 @@ function AvailabilityPopover({ venue, anchor, onSet, onClose }) {
 
 // The Venues tab's colours for each status.
 const STATUS_CLASS = {
-  Researching: styles.stResearching, Inquired: styles.stInquired, Replied: styles.stReplied, 'Tour scheduled': styles.stTour,
+  Researching: styles.stResearching, Inquired: styles.stInquired, 'Inquired - no response': styles.stNoResponse, Replied: styles.stReplied, 'Tour scheduled': styles.stTour,
   Toured: styles.stToured, 'Quote received': styles.stQuote, Booked: styles.stBooked, 'Not a fit': styles.stNo,
 };
 
