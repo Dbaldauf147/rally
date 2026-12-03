@@ -98,6 +98,11 @@ export function friendDataFromGuest(g) {
   const address = guestAddressLine(g);
   return {
     name,
+    // Split as the guest has it, so a two-word first name ("Mary Ann") stays
+    // the first name on the Friends page instead of being guessed apart.
+    firstName: String(g.firstName || '').trim().replace(/\s+/g, ' '),
+    middleName: '',
+    lastName: String(g.lastName || '').trim().replace(/\s+/g, ' '),
     email: String(g.email || '').trim(),
     phone: String(g.phone || '').trim(),
     addresses: address ? [{ label: 'Home', value: address }] : [],
