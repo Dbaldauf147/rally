@@ -26,3 +26,4 @@
 .secondary { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text-secondary); }
 .primary:disabled, .secondary:disabled { opacity: 0.5; cursor: default; }
 .status { font-size: 0.8rem; color: var(--color-success); font-weight: 600; }
+.warn { margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--color-warning); }
