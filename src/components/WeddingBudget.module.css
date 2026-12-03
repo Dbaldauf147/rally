@@ -324,6 +324,7 @@
 .statusPill { display: inline-block; padding: 0.15rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
 .stResearching { background: var(--color-surface-alt); color: var(--color-text-secondary); }
 .stInquired { background: rgba(234, 179, 8, 0.2); color: #a16207; }
+.stNoResponse { background: rgba(249, 115, 22, 0.18); color: #c2410c; }
 .stReplied { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; }
 .stTour { background: rgba(139, 92, 246, 0.18); color: #6d28d9; }
 .stToured { background: rgba(14, 165, 233, 0.18); color: #0369a1; }

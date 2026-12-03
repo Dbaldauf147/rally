@@ -39,7 +39,7 @@ const NO_FIT_REASONS = { key: 'noFitReasons', label: 'Reasons not a fit' };
 const DEFAULT_INBOX = 'jodanbaldauf@gmail.com';
 
 const STATUS_CLASS = {
-  Researching: vs.stResearching, Inquired: vs.stInquired, Replied: vs.stReplied, 'Tour scheduled': vs.stTour,
+  Researching: vs.stResearching, Inquired: vs.stInquired, 'Inquired - no response': vs.stNoResponse, Replied: vs.stReplied, 'Tour scheduled': vs.stTour,
   Toured: vs.stToured, 'Quote received': vs.stQuote, Booked: vs.stBooked, 'Not a fit': vs.stNo,
 };
 

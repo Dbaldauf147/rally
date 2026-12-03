@@ -36,7 +36,7 @@ const BUILTIN_KEYS = BUILTIN_COLUMNS.map((c) => c.key);
 // kept per column, clamped so it can't vanish or swallow the screen.
 export const MIN_COL_WIDTH = 60;
 export const MAX_COL_WIDTH = 800;
-const DEFAULT_WIDTHS = { name: 200, status: 140, statusDate: 130, email: 210, website: 180, lastContactDate: 140, emails: 100, area: 180, venueFeeLow: 150, venueFeeHigh: 155, perPersonLow: 155, perPersonHigh: 160, allInclusive: 120 };
+const DEFAULT_WIDTHS = { name: 200, status: 190, statusDate: 130, email: 210, website: 180, lastContactDate: 140, emails: 100, area: 180, venueFeeLow: 150, venueFeeHigh: 155, perPersonLow: 155, perPersonHigh: 160, allInclusive: 120 };
 export function defaultColumnWidth(col) {
   return DEFAULT_WIDTHS[col?.key] || (col?.wide ? 230 : 160);
 }
@@ -333,6 +333,7 @@ export function sortVenueRows(list, sort, { valueFor = cellValue } = {}) {
 const STATUS_ALIASES = {
   research: 'Researching', researching: 'Researching', idea: 'Researching', maybe: 'Researching',
   inquired: 'Inquired', inquiry: 'Inquired', emailed: 'Inquired', contacted: 'Inquired', reached: 'Inquired',
+  'no response': 'Inquired - no response', 'no reply': 'Inquired - no response', ghosted: 'Inquired - no response', 'inquired no response': 'Inquired - no response',
   replied: 'Replied', responded: 'Replied', heard: 'Replied',
   'tour scheduled': 'Tour scheduled', tour: 'Tour scheduled', scheduled: 'Tour scheduled', visit: 'Tour scheduled',
   toured: 'Toured', visited: 'Toured', seen: 'Toured',
