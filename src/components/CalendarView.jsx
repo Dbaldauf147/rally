@@ -8,6 +8,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { getVotingEventsForState, VOTING_TYPES } from '../electionDates';
+import { ShareAvailability } from './ShareAvailability';
 import styles from './CalendarView.module.css';
 
 /* The bottom of the endless week: when it scrolls into view (or nearly — a
@@ -116,6 +117,7 @@ export function CalendarView() {
   const openVoting = () => navigate('/voting');
   const [currentDate, setCurrentDate] = useState(new Date());
   const [view, setViewState] = useState(initialView);
+  const [sharingAvailability, setSharingAvailability] = useState(false);
   const setView = (v) => {
     setViewState(v);
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage unavailable */ }
@@ -417,6 +419,7 @@ export function CalendarView() {
 
   return (
     <div className={styles.page}>
+      {sharingAvailability && <ShareAvailability onClose={() => setSharingAvailability(false)} />}
       <h1 style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em', margin: '0 0 0.75rem' }}>Rally Calendar</h1>
       <div className={styles.topBar}>
         <div className={styles.header}>
@@ -430,6 +433,7 @@ export function CalendarView() {
             <button type="button" className={view === 'week' ? styles.viewOn : styles.viewBtn} aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
           </div>
           <button type="button" className={styles.todayBtn} onClick={() => goTo(new Date())}>Today</button>
+          <button type="button" className={styles.todayBtn} onClick={() => setSharingAvailability(true)} data-testid="share-availability-open">📤 Share availability</button>
         </div>
         <div className={styles.googleBar}>
           {googleConnected ? (
