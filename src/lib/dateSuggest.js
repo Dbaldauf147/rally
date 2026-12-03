@@ -64,8 +64,12 @@ export function cleanRanges(ranges) {
 /**
  * The days the organizer is already spoken for, between `from` and `to`:
  * Map of day -> [event titles]. `excludeId` is the event being planned.
+ *
+ * `settledOnly` (the default) counts only finalized events, as a poll wants.
+ * Pass false to count every dated event the Rally calendar shows, still-voting
+ * ones included — what "am I free?" means when sharing availability.
  */
-export function busyDays(events, { from, to, excludeId } = {}) {
+export function busyDays(events, { from, to, excludeId, settledOnly = true } = {}) {
   const map = new Map();
   const first = fromYmd(from);
   const last = fromYmd(to);
@@ -85,7 +89,7 @@ export function busyDays(events, { from, to, excludeId } = {}) {
   };
   (events || []).forEach((e) => {
     if (!e || e.id === excludeId || e.cancelled || e.dateTBD) return;
-    if ((e.stage || 'voting') !== 'finalized') return;
+    if (settledOnly && (e.stage || 'voting') !== 'finalized') return;
     const title = e.title || 'Event';
     if (isRecurring(e)) {
       occurrencesInRange(e, first, rangeEnd).forEach((occ) => mark(occ.start, occ.hasEnd ? occ.end : occ.start, title));
