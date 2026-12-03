@@ -5,7 +5,7 @@ import {
   autoMapVenueHeaders, looksLikeVenueHeader, guessVenueColumns, planVenuePaste, DEFAULT_HIDDEN, venueSearchUrl,
   toggleFavoriteColumn, dropColumn, foldGuestYesNoColumn, allVenueColumns, canDeleteColumn, deleteBuiltinColumn, deletedColumns, restoreColumn,
 } from './venueTable';
-import { normalizeVenue, mergeScannedVenues, normalizeAllInclusive, rangesFromText, VENUE_STATUSES } from './weddingVenues';
+import { normalizeVenue, mergeScannedVenues, normalizeAllInclusive, rangesFromText, VENUE_STATUSES, budgetVenueKeys, venueNameKey } from './weddingVenues';
 
 const keys = (cols) => cols.map((c) => c.key);
 
@@ -172,6 +172,16 @@ describe('the Inquired - no response status', () => {
     const cur = [normalizeVenue({ id: 'v1', name: 'Pridwin', email: 'hello@pridwin.com', status: 'Inquired - no response' })];
     expect(mergeScannedVenues(cur, [{ name: 'Pridwin', email: 'hello@pridwin.com', status: 'Inquired' }]).list[0].status).toBe('Inquired - no response');
     expect(mergeScannedVenues(cur, [{ name: 'Pridwin', email: 'hello@pridwin.com', status: 'Replied' }]).list[0].status).toBe('Replied');
+  });
+});
+
+describe('budgetVenueKeys', () => {
+  it('names the venues in the budget cost comparison, matched loosely by name', () => {
+    const keys = budgetVenueKeys({ venueQuotes: [{ id: 'q1', name: 'The  Foundry LLC' }, { id: 'q2', name: 'Oheka Castle', hidden: true }, { id: 'q3', name: '' }] });
+    expect([...keys]).toEqual(['foundry', 'oheka castle']);
+    expect(keys.has(venueNameKey('Foundry'))).toBe(true);
+    expect(keys.has(venueNameKey('Pridwin'))).toBe(false);
+    expect(budgetVenueKeys(undefined).size).toBe(0);
   });
 });
 

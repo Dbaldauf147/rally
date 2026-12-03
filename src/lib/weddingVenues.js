@@ -311,6 +311,14 @@ export function statusesByVenueName(venues) {
 // One name looked up in that map: its status, or null for a venue not on the Venues tab.
 export const statusForName = (map, name) => map?.get(venueNameKey(name)) ?? null;
 
+/* The venues priced on the Budget tab's cost comparison (the saved plan's
+   venueQuotes), as a set of venueNameKeys — so the Venues tab can mark the
+   ones that are in it, matched by name the same way as above. */
+export function budgetVenueKeys(plan) {
+  const quotes = Array.isArray(plan?.venueQuotes) ? plan.venueQuotes : [];
+  return new Set(quotes.map((q) => venueNameKey(q?.name)).filter(Boolean));
+}
+
 // A free mail domain says nothing about which venue it is, so only the exact
 // address counts there. A listing site relays every venue's leads from the
 // same few addresses, so not even that.
