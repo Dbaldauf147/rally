@@ -515,6 +515,40 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
   const [columnsMenuPos, setColumnsMenuPos] = useState(null);
   const columnConfigRef = useRef({});
   const dragRef = useRef(null);
+  // The column headers (and the filter row under them) follow the page down
+  // while the table is on screen. Not CSS sticky: the table scrolls sideways
+  // in its own box, which would make sticky stick to that box, not the page.
+  // So the header is slid down by however far the table's top has gone above
+  // the window, stopping before it runs past the last row.
+  const tableRef = useRef(null);
+  const theadRef = useRef(null);
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const table = tableRef.current;
+      const head = theadRef.current;
+      if (!table || !head) return;
+      const rect = table.getBoundingClientRect();
+      const room = Math.max(0, rect.height - head.offsetHeight * 2);
+      const by = Math.min(Math.max(0, -rect.top), room);
+      head.style.transform = by ? `translateY(${by}px)` : '';
+      head.classList.toggle(styles.theadStuck, by > 0);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    // Rows loading, filtering or being added change where the table ends.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    if (ro && tableRef.current) ro.observe(tableRef.current);
+    schedule();
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      ro?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [loading]);
   const resizedRef = useRef(false);
 
   useEffect(() => { columnConfigRef.current = columnConfig; }, [columnConfig]);
@@ -3304,14 +3338,14 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
 
       <div className={styles.tableWrap}>
         <div className={styles.tableScroll}>
-          <table className={styles.table} style={{ tableLayout: 'fixed', width: totalWidth, ...outlineVars }}>
+          <table ref={tableRef} className={styles.table} style={{ tableLayout: 'fixed', width: totalWidth, ...outlineVars }}>
             <colgroup>
               <col style={{ width: 36 }} />
               {visibleColumns.map((col) => (
                 <col key={col.key} style={{ width: widthFor(col.key) }} />
               ))}
             </colgroup>
-            <thead>
+            <thead ref={theadRef} className={styles.thead} data-testid="guest-thead">
               <tr>
                 <th className={styles.checkCell}>
                   <input
