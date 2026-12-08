@@ -8,7 +8,7 @@
 // draw yet), so the section runs for the gift-buying stretch and no longer.
 import { activeOccurrence, isRecurring } from './recurrence.js';
 import { secretSantaEnabled, cleanDraws, drawStoreKey } from './secretSanta.js';
-import { giftPeople, giftRelation, findFriend, giftIdeasOf, myPick } from './gifts.js';
+import { giftPeople, giftRelation, findFriend, giftIdeasOf, myPick, giftRowKey, giftStatusFor } from './gifts.js';
 
 const toDate = (v) => {
   if (!v) return null;
@@ -33,8 +33,9 @@ function currentOccurrence(event, today) {
  * `events` are the owner's events as { id, ...doc }, `userDoc` their user doc
  * (where the draws live — lib/secretSanta.js), `me` is { uid, email }.
  * Returns, soonest event first:
- *   [{ eventId, title, year, date, daysUntil, rows: [{ role, name, found, ideas }] }]
- * A row with a null `name` is an exchange with no pick for the owner.
+ *   [{ eventId, title, year, date, daysUntil, rows: [{ key, role, name, found, ideas, got, gift }] }]
+ * A row with a null `name` is an exchange with no pick for the owner. `got`
+ * and `gift` are what the owner has marked on the Gifts tab (giftStatus).
  */
 export function secretSantaGifts({ events, userDoc, friends, me, today = new Date() }) {
   const start = dayOf(today);
@@ -49,21 +50,24 @@ export function secretSantaGifts({ events, userDoc, friends, me, today = new Dat
       .map((d) => ({ ...d, record: data.secretSanta?.[drawStoreKey(event.id, d.id)]?.[year] }));
     if (!exchanges.some((x) => Array.isArray(x.record?.pairs) && x.record.pairs.length > 0)) continue;
 
-    const person = (role, ref) => {
+    const status = giftStatusFor(data.giftStatus, event.id, year);
+    const marked = (key) => ({ got: status[key]?.got === true, gift: status[key]?.gift || '' });
+    const person = (key, role, ref) => {
       const friend = findFriend(friends, ref, data.giftFriendLinks);
-      return { role, name: friend?.name || ref.name || ref.email || 'Someone', found: !!friend, ideas: giftIdeasOf(friend) };
+      return { key, role, name: friend?.name || ref.name || ref.email || 'Someone', found: !!friend, ideas: giftIdeasOf(friend), ...marked(key) };
     };
     const rows = [];
     for (const x of exchanges) {
       const role = `Secret Santa pick${x.name ? ` — ${x.name}` : ''}`;
+      const key = giftRowKey({ kind: 'pick', drawId: x.id });
       const pick = myPick(x.record, me);
-      if (!pick) { rows.push({ role, name: null, found: false, ideas: [] }); continue; }
+      if (!pick) { rows.push({ key, role, name: null, found: false, ideas: [], got: false, gift: '' }); continue; }
       // A pick is stored as it was at the draw; name the guest as they are now.
       const m = event.members?.[pick.key];
-      rows.push(person(role, m && typeof m === 'object' ? { name: m.name || pick.name, email: m.email || pick.email } : pick));
+      rows.push(person(key, role, m && typeof m === 'object' ? { name: m.name || pick.name, email: m.email || pick.email } : pick));
     }
     for (const name of giftPeople(data.giftPeople?.[event.id])) {
-      rows.push(person(giftRelation(name) || 'Also buying for', { name, email: '' }));
+      rows.push(person(giftRowKey({ kind: 'person', name }), giftRelation(name) || 'Also buying for', { name, email: '' }));
     }
 
     out.push({

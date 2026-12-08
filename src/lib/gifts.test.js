@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify } from './gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, cleanGiftEmail } from './gifts';
 
 const friends = [
   { id: 'f1', name: 'Sally Baldauf', email: 'sally@x.com', giftIdeas: ['  Garden gloves ', '', 'Tea'] },
@@ -129,5 +129,34 @@ describe('tagging a name to a friend', () => {
     expect(findFriend(list, { name: 'Sally Baldauf' }, { 'sally baldauf': 'gone' }).id).toBe('s');
     expect(taggedFriend(list, { name: 'Sally Baldauf' }, { 'sally baldauf': 'gone' })).toBeNull();
     expect(findFriend(list, { name: 'Joanne' }, { joanne: 'gone' })).toBeNull();
+  });
+});
+
+describe('gift status', () => {
+  it('keys a pick by its draw and anyone else by name', () => {
+    expect(giftRowKey({ kind: 'pick', drawId: '' })).toBe('pick:main');
+    expect(giftRowKey({ kind: 'pick', drawId: 'sibs' })).toBe('pick:sibs');
+    expect(giftRowKey({ kind: 'person', name: '  Sally   Baldauf ' })).toBe('person:sally baldauf');
+    expect(giftRowKey({ kind: 'person', name: '' })).toBe('');
+  });
+
+  it('reads one event-year, tidied', () => {
+    const saved = { e1: { 2026: { 'pick:main': { got: true, gift: '  Bourbon ' }, 'person:x': 'junk' }, 2025: { 'pick:main': { got: true } } } };
+    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, gift: 'Bourbon' }, 'person:x': { got: false, gift: '' } });
+    expect(giftStatusFor(saved, 'e1', 2024)).toEqual({});
+    expect(giftStatusFor(null, 'e1', 2026)).toEqual({});
+    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, gift: 'x'.repeat(300) });
+  });
+
+  it('counts the ticked rows among the ones on the list', () => {
+    const status = { a: { got: true }, b: { got: false }, gone: { got: true } };
+    expect(giftsBought(status, ['a', 'b', 'c'])).toBe(1);
+    expect(giftsBought(undefined, ['a'])).toBe(0);
+  });
+
+  it('tidies the email settings', () => {
+    expect(cleanGiftEmail(undefined)).toEqual({ enabled: false, frequency: 'weekly', sendWeekday: 0, timezone: 'America/New_York', lastSentDate: '' });
+    expect(cleanGiftEmail({ enabled: true, frequency: 'daily', sendWeekday: 9, timezone: 'Asia/Seoul' }))
+      .toMatchObject({ enabled: true, frequency: 'daily', sendWeekday: 0, timezone: 'Asia/Seoul' });
   });
 });

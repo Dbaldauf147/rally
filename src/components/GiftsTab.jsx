@@ -2,14 +2,21 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { doc, onSnapshot, setDoc, updateDoc, arrayUnion, deleteField, FieldPath } from 'firebase/firestore';
 import { db } from '../firebase';
+import { API_BASE } from '../native';
 import { useSecretSantaHistory } from '../hooks/useSecretSantaHistory';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify } from '../lib/gifts';
+import {
+  giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey,
+  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, cleanGiftEmail,
+} from '../lib/gifts';
+import { WEEKDAYS, giftEmailScheduleText } from '../lib/giftEmail';
 
-// The owner's own gift list on an event with a Secret Santa (lib/gifts.js):
-// who they drew in each draw, plus the people they always buy for (Joanne,
-// Mom and Dad) and anyone added for this event, each with
-// the gift ideas saved for them on the Friends page. It names the owner's
-// Secret Santa pick, so the event page shows this tab to the owner alone.
+// The owner's own gift list on an event with a Secret Santa (lib/gifts.js),
+// as a table: who they drew in each draw, plus the people they always buy for
+// and anyone added for this event — each with a tick for "got it", a line for
+// what they got, and (tap the name) the gift ideas saved on the Friends page.
+// What's bought is kept per event and year on the user doc (`giftStatus`).
+// Below it, the schedule for the gift email (api/gift-digest.js). It names the
+// owner's Secret Santa pick, so the event page shows this tab to the owner alone.
 export function GiftsTab({ event, eventId, user, friends, year }) {
   const { history, draws, loadError } = useSecretSantaHistory(user, eventId);
   const [saved, setSaved] = useState(undefined); // the extra people; undefined until read
@@ -17,16 +24,22 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [links, setLinks] = useState({}); // name → Friends contact, tagged by hand
+  const [status, setStatus] = useState({}); // rowKey → { got, gift }, this event and year
+  const [emailCfg, setEmailCfg] = useState(null);
+  const [drawHasPick, setDrawHasPick] = useState({}); // drawId → whether you have a pick in it
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
 
   useEffect(() => {
     if (!user?.uid) return undefined;
     return onSnapshot(doc(db, 'users', user.uid), (snap) => {
-      const list = snap.exists() ? snap.data().giftPeople?.[eventId] : undefined;
+      const data = snap.exists() ? snap.data() : {};
+      const list = data.giftPeople?.[eventId];
       setSaved(Array.isArray(list) ? list : null);
-      setLinks(giftFriendLinks(snap.exists() ? snap.data().giftFriendLinks : null));
+      setLinks(giftFriendLinks(data.giftFriendLinks));
+      setStatus(giftStatusFor(data.giftStatus, eventId, year));
+      setEmailCfg(cleanGiftEmail(data.giftEmail));
     }, () => setSaved(null));
-  }, [user?.uid, eventId]);
+  }, [user?.uid, eventId, year]);
 
   const people = giftPeople(saved ?? undefined);
   const me = { uid: user?.uid, email: user?.email };
@@ -51,6 +64,18 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
     if (!key) return;
     await setDoc(doc(db, 'users', user.uid), { giftFriendLinks: { [key]: friendId || deleteField() } }, { mergeFields: [new FieldPath('giftFriendLinks', key)] });
   }
+  // One row's tick and note. Only that row's entry is written.
+  async function saveEntry(key, patch) {
+    if (!key) return;
+    const next = { got: false, gift: '', ...status[key], ...patch };
+    setStatus((s) => ({ ...s, [key]: next }));
+    const y = String(year);
+    await setDoc(
+      doc(db, 'users', user.uid),
+      { giftStatus: { [eventId]: { [y]: { [key]: { got: next.got === true, gift: String(next.gift || '').trim().slice(0, 300) } } } } },
+      { mergeFields: [new FieldPath('giftStatus', eventId, y, key)] },
+    );
+  }
   function addPerson() {
     const clean = name.trim().replace(/\s+/g, ' ');
     if (!clean) return;
@@ -61,49 +86,72 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   }
 
   const mainPick = history ? myPick(history[year], me) : null;
+  const rowProps = { friends, links, onTag: tagPerson, user, status, onSave: saveEntry };
+  // Only rows with someone on them count: a draw with no pick for you can't
+  // be ticked, so it mustn't keep the list from reaching "all done".
+  const keys = [
+    ...(mainPick ? [giftRowKey({ kind: 'pick', drawId: '' })] : []),
+    ...draws.filter((d) => drawHasPick[d.id]).map((d) => giftRowKey({ kind: 'pick', drawId: d.id })),
+    ...people.map((p) => giftRowKey({ kind: 'person', name: p })),
+  ];
+  const got = giftsBought(status, keys);
 
   return (
     <div data-testid="gifts-tab" style={{ maxWidth: '760px' }}>
       <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.05rem', fontWeight: 700, color: '#991B1B' }}>🎁 {firstName ? `${firstName}’s` : 'My'} Gifts</h3>
       <p style={hint}>
-        Everyone you’re buying for this year, with the gift ideas saved for each of them on the Friends page. Only you can see this page.
+        Everyone you’re buying for in {year}. Tick someone off once you’ve got their gift and note what it was. Tap a name for the gift ideas saved on the Friends page. Only you can see this page.
       </p>
       {loadError && <p style={{ ...hint, color: '#B91C1C' }}>Couldn’t load your Secret Santa picks: {loadError}</p>}
 
-      {history === null && !loadError ? (
-        <p style={hint}>Loading…</p>
-      ) : (
-        <PersonCard
-          testid="gift-pick-main"
-          label={`Your Secret Santa pick${draws.length ? ' — Secret Santa' : ''}`}
-          person={mainPick ? current(mainPick) : null}
-          empty={`No pick yet — names haven’t been drawn for ${year}, or you aren’t in that draw.`}
-          friends={friends}
-          links={links}
-          onTag={tagPerson}
-          user={user}
-        />
-      )}
+      <div data-testid="gift-progress" style={{ margin: '0 0 0.5rem', fontSize: '0.85rem', fontWeight: 600, color: got === keys.length ? '#15803D' : '#374151' }}>
+        {got} of {keys.length} bought{got === keys.length ? ' — all done! 🎉' : ''}
+      </div>
 
-      {people.map((p) => (
-        <PersonCard
-          key={p}
-          testid={`gift-person-${p}`}
-          label={isAlwaysGiftPerson(p) ? `Always buying for${giftRelation(p) ? ` — ${giftRelation(p)}` : ''}` : 'Also buying for'}
-          person={{ name: p, email: '' }}
-          friends={friends}
-          links={links}
-          onTag={tagPerson}
-          user={user}
-          onRemove={isAlwaysGiftPerson(p) ? undefined : () => savePeople(people.filter((x) => x !== p))}
-        />
-      ))}
+      <div style={{ border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', overflow: 'hidden', background: '#fff' }}>
+        <table data-testid="gift-table" style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+          <colgroup>
+            <col style={{ width: '3.4rem' }} />
+            <col style={{ width: '44%' }} />
+            <col />
+          </colgroup>
+          <thead>
+            <tr>
+              <th style={th}>Got it</th>
+              <th style={th}>Who</th>
+              <th style={th}>What I got</th>
+            </tr>
+          </thead>
+          {history === null && !loadError ? (
+            <tbody><tr><td colSpan={3} style={{ ...td, color: '#6B7280' }}>Loading…</td></tr></tbody>
+          ) : (
+            <GiftRow
+              {...rowProps}
+              testid="gift-pick-main"
+              rowKey={giftRowKey({ kind: 'pick', drawId: '' })}
+              label={`Secret Santa pick${draws.length ? ' — Secret Santa' : ''}`}
+              person={mainPick ? current(mainPick) : null}
+              empty={`No pick yet for ${year}`}
+            />
+          )}
+          {draws.map((d) => (
+            <DrawPick key={d.id} draw={d} eventId={eventId} year={year} me={me} current={current} rowProps={rowProps} onPick={(has) => setDrawHasPick((m) => (m[d.id] === has ? m : { ...m, [d.id]: has }))} />
+          ))}
+          {people.map((p) => (
+            <GiftRow
+              {...rowProps}
+              key={p}
+              testid={`gift-person-${p}`}
+              rowKey={giftRowKey({ kind: 'person', name: p })}
+              label={isAlwaysGiftPerson(p) ? (giftRelation(p) || 'Always buying for') : 'Also buying for'}
+              person={{ name: p, email: '' }}
+              onRemove={isAlwaysGiftPerson(p) ? undefined : () => savePeople(people.filter((x) => x !== p))}
+            />
+          ))}
+        </table>
+      </div>
 
-      {draws.map((d, i) => (
-        <DrawPick key={d.id} draw={d} nth={i + 2} eventId={eventId} user={user} year={year} me={me} current={current} friends={friends} links={links} onTag={tagPerson} />
-      ))}
-
-      <div data-testid="gift-add-person" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+      <div data-testid="gift-add-person" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
         {!adding ? (
           <button type="button" style={link} onClick={() => { setAdding(true); setError(''); }}>+ Add someone else you’re buying for</button>
         ) : (
@@ -127,39 +175,130 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
         )}
       </div>
       {error && <p style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: '#B91C1C' }}>{error}</p>}
+
+      {emailCfg && <GiftEmailSettings user={user} cfg={emailCfg} />}
     </div>
   );
 }
 
 // Who the owner drew in one of the event's extra draws ("Sibs Secret Santa").
-function DrawPick({ draw, nth, eventId, user, year, me, current, friends, links, onTag }) {
-  const { history, loadError } = useSecretSantaHistory(user, eventId, draw.id);
-  const ordinal = nth === 2 ? '2nd' : nth === 3 ? '3rd' : `${nth}th`;
-  if (history === null && !loadError) return null;
+function DrawPick({ draw, eventId, year, me, current, rowProps, onPick }) {
+  const { history, loadError } = useSecretSantaHistory(rowProps.user, eventId, draw.id);
   const pick = history ? myPick(history[year], me) : null;
+  const hasPick = !!pick;
+  useEffect(() => { onPick(hasPick); }, [hasPick]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (history === null && !loadError) return null;
   return (
-    <PersonCard
+    <GiftRow
+      {...rowProps}
       testid={`gift-pick-${draw.id}`}
-      label={`Your ${ordinal} Secret Santa pick — ${draw.name}`}
+      rowKey={giftRowKey({ kind: 'pick', drawId: draw.id })}
+      label={`Secret Santa pick — ${draw.name}`}
       person={pick ? current(pick) : null}
-      empty={`No pick yet — names haven’t been drawn for ${draw.name} in ${year}, or you aren’t in that draw.`}
-      friends={friends}
-      links={links}
-      onTag={onTag}
-      user={user}
+      empty={`No pick yet for ${draw.name}`}
     />
   );
 }
 
-// One person: who they are to this list, and their gift ideas from Friends.
-function PersonCard({ testid, label, person, empty, friends, links, onTag, user, onRemove }) {
+// One person: a table row with the tick, who they are and what you got them,
+// and — opened by tapping the name — their gift ideas from Friends.
+function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, user, onRemove, status, onSave }) {
+  const [open, setOpen] = useState(false);
+  const entry = status[rowKey] || { got: false, gift: '' };
+  // What's being typed; null when not editing, so the box shows the saved
+  // note (and follows it when it changes on another device).
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState('');
+  const friend = person ? findFriend(friends, person, links) : null;
+  const ideas = giftIdeasOf(friend);
+  const shownName = friend?.name || person?.name || person?.email || 'Someone';
+
+  async function save(patch) {
+    setError('');
+    try {
+      await onSave(rowKey, patch);
+    } catch (err) {
+      setError(`Couldn't save: ${err.message || err}`);
+    }
+  }
+  const commitDraft = () => {
+    if (draft !== null && draft.trim() !== entry.gift) save({ gift: draft });
+    setDraft(null);
+  };
+
+  return (
+    <tbody data-testid={testid}>
+      <tr style={{ background: entry.got ? '#F0FDF4' : undefined }}>
+        <td style={{ ...td, textAlign: 'center' }}>
+          <input
+            type="checkbox"
+            data-testid="gift-got"
+            checked={entry.got}
+            disabled={!person}
+            onChange={(e) => save({ got: e.target.checked })}
+            aria-label={person ? `Got a gift for ${shownName}` : 'No pick yet'}
+            style={{ width: '1.15rem', height: '1.15rem', accentColor: '#15803D', cursor: person ? 'pointer' : 'default' }}
+          />
+        </td>
+        <td style={td}>
+          {person ? (
+            <button
+              type="button"
+              onClick={() => setOpen((o) => !o)}
+              aria-expanded={open}
+              style={{ padding: 0, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', width: '100%' }}
+            >
+              <span data-testid="gift-name" style={{ fontSize: '0.92rem', fontWeight: 700, color: entry.got ? '#6B7280' : '#1F2937', textDecoration: entry.got ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
+                {shownName}
+              </span>
+              <span style={{ display: 'block', fontSize: '0.7rem', color: '#991B1B', fontWeight: 600, marginTop: '1px' }}>{label}</span>
+              <span style={{ display: 'block', fontSize: '0.72rem', color: friend ? '#6B7280' : '#B45309', marginTop: '1px' }}>
+                {open ? '▾' : '▸'} {!friend ? 'Not on Friends' : ideas.length ? `${ideas.length} idea${ideas.length === 1 ? '' : 's'}` : 'No ideas yet'}
+              </span>
+            </button>
+          ) : (
+            <>
+              <span style={{ fontSize: '0.85rem', color: '#9CA3AF' }}>{empty}</span>
+              <span style={{ display: 'block', fontSize: '0.7rem', color: '#991B1B', fontWeight: 600, marginTop: '1px' }}>{label}</span>
+            </>
+          )}
+        </td>
+        <td style={td}>
+          {person && (
+            <input
+              data-testid="gift-what"
+              value={draft ?? entry.gift}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitDraft}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              placeholder="What did you get?"
+              aria-label={`What you got ${shownName}`}
+              maxLength={300}
+              style={{ ...input, width: '100%', boxSizing: 'border-box' }}
+            />
+          )}
+          {error && <div style={{ marginTop: '0.25rem', fontSize: '0.75rem', color: '#B91C1C' }}>{error}</div>}
+        </td>
+      </tr>
+      {person && open && (
+        <tr>
+          <td colSpan={3} style={{ ...td, background: '#FFFBFB', paddingTop: '0.5rem' }}>
+            <PersonDetails person={person} friend={friend} ideas={ideas} friends={friends} links={links} onTag={onTag} user={user} onRemove={onRemove} />
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+// The opened part of a row: the gift ideas from Friends, a box to add one,
+// and the tag to a Friends contact for a name the list can't place.
+function PersonDetails({ person, friend, ideas, friends, links, onTag, user, onRemove }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const friend = person ? findFriend(friends, person, links) : null;
-  const tagged = person ? !!taggedFriend(friends, person, links) : false;
-  const ideas = giftIdeasOf(friend);
+  const tagged = !!taggedFriend(friends, person, links);
   const listedAs = person?.name || person?.email || '';
   const choices = (friends || [])
     .filter((f) => f && (f.name || '').trim())
@@ -189,78 +328,151 @@ function PersonCard({ testid, label, person, empty, friends, links, onTag, user,
   }
 
   return (
-    <div data-testid={testid} style={{ marginBottom: '0.65rem', padding: '0.75rem 1rem', background: '#fff', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)' }}>
-      <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#991B1B' }}>{label}</div>
-      {!person ? (
-        <div style={{ marginTop: '0.25rem', fontSize: '0.85rem', color: '#6B7280' }}>{empty}</div>
-      ) : (
+    <div>
+      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
+        {friend && <button type="button" style={link} onClick={() => navigate('/friends')} title="Gift ideas are kept on this person’s Friends page">Open Friends</button>}
+        {tagged && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={() => tag('')} title={`Stop using this friend for ${listedAs}`}>Untag</button>}
+        {onRemove && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={onRemove} aria-label={`Remove ${person.name} from this list`}>Remove from list</button>}
+      </div>
+      {tagged && <div data-testid="gift-tagged" style={{ fontSize: '0.75rem', color: '#6B7280' }}>Tagged from “{listedAs}”</div>}
+      {!friend ? (
         <>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.1rem' }}>
-            <span data-testid="gift-name" style={{ fontSize: '1rem', fontWeight: 700, color: '#1F2937' }}>{friend?.name || person.name || person.email || 'Someone'}</span>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.75rem' }}>
-              {friend && <button type="button" style={link} onClick={() => navigate('/friends')} title="Gift ideas are kept on this person’s Friends page">Open Friends</button>}
-              {tagged && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={() => tag('')} title={`Stop using this friend for ${listedAs}`}>Untag</button>}
-              {onRemove && <button type="button" style={{ ...link, color: '#6B7280' }} onClick={onRemove} aria-label={`Remove ${person.name} from this list`}>Remove</button>}
-            </span>
+          <div style={{ fontSize: '0.82rem', color: '#B45309' }}>
+            Not found on your Friends page, so there are no gift ideas to show. Tag them to a friend below, or add them on the Friends page under this name.
           </div>
-          {tagged && (
-            <div data-testid="gift-tagged" style={{ fontSize: '0.75rem', color: '#6B7280' }}>Tagged from “{listedAs}”</div>
-          )}
-          {!friend ? (
-            <>
-              <div style={{ marginTop: '0.25rem', fontSize: '0.82rem', color: '#B45309' }}>
-                Not found on your Friends page, so there are no gift ideas to show. Tag them to a friend below, or add them on the Friends page under this name.
-              </div>
-              {onTag && (
-                <select
-                  data-testid="gift-tag-friend"
-                  aria-label={`Tag ${listedAs} to a friend`}
-                  value=""
-                  onChange={(e) => { if (e.target.value) tag(e.target.value); }}
-                  style={{ ...input, marginTop: '0.45rem', maxWidth: '100%' }}
-                >
-                  <option value="">{choices.length ? 'Tag to a friend…' : 'No friends to tag yet'}</option>
-                  {choices.map((f) => <option key={f.id} value={f.id}>{f.name.trim()}</option>)}
-                </select>
-              )}
-              {error && <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#B91C1C' }}>{error}</p>}
-            </>
-          ) : (
-            <>
-              {ideas.length === 0 ? (
-                <div style={{ marginTop: '0.25rem', fontSize: '0.82rem', color: '#9CA3AF' }}>No gift ideas saved for them yet.</div>
-              ) : (
-                <ul data-testid="gift-ideas" style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem', fontSize: '0.88rem', color: '#374151', lineHeight: 1.5 }}>
-                  {ideas.map((idea, i) => (
-                    <li key={i} style={{ overflowWrap: 'anywhere' }}>
-                      {linkify(idea).map((piece, j) => (piece.href
-                        ? <a key={j} href={piece.href} target="_blank" rel="noopener noreferrer" style={{ color: '#B91C1C' }}>{piece.text}</a>
-                        : <span key={j}>{piece.text}</span>))}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <input
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') addIdea(); }}
-                  placeholder="Add a gift idea"
-                  aria-label={`Add a gift idea for ${friend.name}`}
-                  style={{ ...input, flex: 1 }}
-                />
-                <button type="button" style={{ ...btn, opacity: busy || !draft.trim() ? 0.5 : 1 }} disabled={busy || !draft.trim()} onClick={addIdea}>Add</button>
-              </div>
-              {error && <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#B91C1C' }}>{error}</p>}
-            </>
+          {onTag && (
+            <select
+              data-testid="gift-tag-friend"
+              aria-label={`Tag ${listedAs} to a friend`}
+              value=""
+              onChange={(e) => { if (e.target.value) tag(e.target.value); }}
+              style={{ ...input, marginTop: '0.45rem', maxWidth: '100%' }}
+            >
+              <option value="">{choices.length ? 'Tag to a friend…' : 'No friends to tag yet'}</option>
+              {choices.map((f) => <option key={f.id} value={f.id}>{f.name.trim()}</option>)}
+            </select>
           )}
         </>
+      ) : (
+        <>
+          {ideas.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: '#9CA3AF' }}>No gift ideas saved for them yet.</div>
+          ) : (
+            <ul data-testid="gift-ideas" style={{ margin: '0.1rem 0 0', paddingLeft: '1.1rem', fontSize: '0.86rem', color: '#374151', lineHeight: 1.5 }}>
+              {ideas.map((idea, i) => (
+                <li key={i} style={{ overflowWrap: 'anywhere' }}>
+                  {linkify(idea).map((piece, j) => (piece.href
+                    ? <a key={j} href={piece.href} target="_blank" rel="noopener noreferrer" style={{ color: '#B91C1C' }}>{piece.text}</a>
+                    : <span key={j}>{piece.text}</span>))}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') addIdea(); }}
+              placeholder="Add a gift idea"
+              aria-label={`Add a gift idea for ${friend.name}`}
+              style={{ ...input, flex: 1 }}
+            />
+            <button type="button" style={{ ...btn, opacity: busy || !draft.trim() ? 0.5 : 1 }} disabled={busy || !draft.trim()} onClick={addIdea}>Add</button>
+          </div>
+        </>
       )}
+      {error && <p style={{ margin: '0.35rem 0 0', fontSize: '0.78rem', color: '#B91C1C' }}>{error}</p>}
+    </div>
+  );
+}
+
+// The gift email's schedule: on/off, daily or weekly (and which day), sent at
+// 8 AM in the browser's timezone to the account's own address. The cron in
+// api/gift-digest.js reads these off the user doc.
+function GiftEmailSettings({ user, cfg }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  async function save(patch) {
+    setMsg(null);
+    let tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* keep the saved one */ }
+    try {
+      await setDoc(doc(db, 'users', user.uid), { giftEmail: { ...patch, ...(tz ? { timezone: tz } : {}) } }, { merge: true });
+    } catch (err) {
+      setMsg({ ok: false, text: `Couldn’t save: ${err.message || err}` });
+    }
+  }
+
+  async function sendNow() {
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/gift-digest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: user.uid }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setMsg({ ok: false, text: data.error || `Send failed (${res.status})` });
+      else if (data.skipped) setMsg({ ok: false, text: `Nothing sent — ${data.skipped}.` });
+      else setMsg({ ok: true, text: `Sent to ${(data.sentTo || [user.email]).join(', ')}.` });
+    } catch (err) {
+      setMsg({ ok: false, text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div data-testid="gift-email" style={{ marginTop: '1.25rem', padding: '0.85rem 1rem', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', background: '#fff' }}>
+      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#991B1B' }}>📧 Gift list email</div>
+      <p style={{ ...hint, margin: '0.2rem 0 0.6rem' }}>
+        This list, mailed to {user?.email ? <strong>{user.email}</strong> : 'you'}: who’s still to buy for, what you got everyone else, and the ideas for the rest. It stops on its own once the day has passed.
+      </p>
+      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem', cursor: 'pointer' }}>
+        <input type="checkbox" data-testid="gift-email-enabled" checked={cfg.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+        <span>Email me my gift list</span>
+      </label>
+      {cfg.enabled && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem', alignItems: 'center', marginTop: '0.6rem', fontSize: '0.85rem', color: '#374151' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            How often
+            <select data-testid="gift-email-frequency" value={cfg.frequency} onChange={(e) => save({ frequency: e.target.value })} style={input}>
+              <option value="daily">Every day</option>
+              <option value="weekly">Once a week</option>
+            </select>
+          </label>
+          {cfg.frequency === 'weekly' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              On
+              <select data-testid="gift-email-weekday" value={cfg.sendWeekday} onChange={(e) => save({ sendWeekday: Number(e.target.value) })} style={input}>
+                {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+              </select>
+            </label>
+          )}
+          <span>at 8:00 AM</span>
+        </div>
+      )}
+      {cfg.enabled && (
+        <div data-testid="gift-email-summary" style={{ marginTop: '0.45rem', fontSize: '0.78rem', color: '#6B7280' }}>
+          Sends {giftEmailScheduleText(cfg)} at 8 AM ({cfg.timezone.replace(/_/g, ' ')}).
+        </div>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.7rem' }}>
+        <button type="button" data-testid="gift-email-send" style={{ ...btn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={sendNow}>
+          {busy ? 'Sending…' : 'Send one to me now'}
+        </button>
+        {msg && <span role="status" style={{ fontSize: '0.8rem', color: msg.ok ? '#15803D' : '#B91C1C' }}>{msg.text}</span>}
+      </div>
     </div>
   );
 }
 
 const hint = { margin: '0 0 0.9rem', fontSize: '0.82rem', color: '#6B7280', lineHeight: 1.45 };
+const th = { textAlign: 'left', padding: '0.5rem 0.6rem', background: '#FEF2F2', color: '#991B1B', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #FECACA' };
+const td = { padding: '0.55rem 0.6rem', borderBottom: '1px solid #F3F4F6', verticalAlign: 'top' };
 const link = { padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '0.8rem', fontWeight: 600, color: '#B91C1C', cursor: 'pointer', textDecoration: 'underline' };
 const input = { minWidth: 0, padding: '0.35rem 0.55rem', border: '1px solid #E5E7EB', borderRadius: '8px', background: '#fff', fontFamily: 'inherit', fontSize: '0.85rem' };
 const btn = { padding: '0.35rem 0.8rem', border: '1px solid #B91C1C', borderRadius: '999px', background: '#fff', color: '#B91C1C', fontFamily: 'inherit', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' };
