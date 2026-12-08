@@ -5,7 +5,7 @@
 //
 // It shows the owner's own Secret Santa pick, so it is theirs alone: the
 // event page offers the tab only to the app's owner. Nothing here is stored
-// on the event. Joanne, Mom and Dad are always on the list; anyone added on
+// on the event. Joanne, Mom, Dad, Yejoon and Shannon are always on the list; anyone added on
 // top of them is kept on the owner's user doc:
 //   giftPeople: { [eventId]: [name…] }
 // and so is the tag from a name to a Friends contact, for a name the list
@@ -20,6 +20,8 @@ export const ALWAYS_GIFT_PEOPLE = [
   { name: 'Joanne', relation: '' },
   { name: 'Sally Baldauf', relation: 'Mom' },
   { name: 'Brian Baldauf', relation: 'Dad' },
+  { name: 'Yejoon', relation: '' },
+  { name: 'Shannon Seo', relation: '' },
 ];
 
 const norm = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();

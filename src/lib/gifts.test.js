@@ -11,8 +11,8 @@ const friends = [
 
 describe('giftPeople', () => {
   it('always leads with Joanne, Mom and Dad', () => {
-    expect(giftPeople(undefined)).toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf']);
-    expect(giftPeople([])).toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf']);
+    expect(giftPeople(undefined)).toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf', 'Yejoon', 'Shannon Seo']);
+    expect(giftPeople([])).toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf', 'Yejoon', 'Shannon Seo']);
     expect(giftRelation('sally  baldauf')).toBe('Mom');
     expect(giftRelation('Brian Baldauf')).toBe('Dad');
     expect(giftRelation('Joanne')).toBe('');
@@ -20,7 +20,7 @@ describe('giftPeople', () => {
 
   it('adds the saved extras after them, tidied, without repeating anyone', () => {
     expect(giftPeople(['  Mom ', 'mom', '', null, 'brian baldauf', 'Uncle  Bob']))
-      .toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf', 'Mom', 'Uncle Bob']);
+      .toEqual(['Joanne', 'Sally Baldauf', 'Brian Baldauf', 'Yejoon', 'Shannon Seo', 'Mom', 'Uncle Bob']);
     expect(extraGiftPeople(['Sally Baldauf', 'Uncle Bob', 'Joanne'])).toEqual(['Uncle Bob']);
     expect(isAlwaysGiftPerson('JOANNE')).toBe(true);
     expect(isAlwaysGiftPerson('Uncle Bob')).toBe(false);
