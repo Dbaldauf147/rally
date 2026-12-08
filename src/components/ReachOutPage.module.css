@@ -314,3 +314,18 @@
   display: inline-flex; align-items: center; justify-content: center;
   border-color: #ec4899; color: #9d174d; text-decoration: none;
 }
+
+/* A note with its follow-up date beside it (edit form + details popup). */
+.noteRow { display: flex; align-items: flex-start; gap: 0.5rem; }
+.noteRow > :first-child { flex: 1; min-width: 0; }
+.noteText { overflow-wrap: anywhere; }
+.followPick { display: flex; flex-direction: column; gap: 0.2rem; flex: 0 0 10.5rem; }
+.followPickLabel { font-size: 0.72rem; font-weight: 600; color: var(--color-text-muted); white-space: nowrap; }
+@media (max-width: 640px) {
+  .noteRow { flex-direction: column; align-items: stretch; }
+  .followPick { flex-basis: auto; }
+}
+/* The details popup is narrow: the date sits under the note on its own line. */
+.noteStack { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.followPickInline { display: flex; align-items: center; gap: 0.5rem; }
+.followPickInline > :last-child { flex: 0 0 10.5rem; }
