@@ -35,6 +35,8 @@ describe('secretSantaGifts', () => {
       { role: 'Also buying for', name: 'Joanne (Joo Yeon) Seo', found: true, ideas: ['Candle'] },
       { role: 'Mom', name: 'Sally Baldauf', found: true, ideas: ['Garden gloves'] },
       { role: 'Dad', name: 'Brian Baldauf', found: false, ideas: [] },
+      { role: 'Also buying for', name: 'Yejoon', found: false, ideas: [] },
+      { role: 'Also buying for', name: 'Shannon Seo', found: false, ideas: [] },
       { role: 'Also buying for', name: 'Uncle Bob', found: false, ideas: [] },
     ]);
   });
