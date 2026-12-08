@@ -14,6 +14,7 @@ import { parentHolidayOn, parentsFor } from '../lib/parentHolidays';
 import { holidayReachOutsOn, holidayTagsOf } from '../lib/holidayReachOut';
 import { loadHolidays } from '../lib/holidayStore';
 import { dueFollowUps, clearFollowUp, setFollowUp, followUpWhen } from '../lib/friendProfile';
+import { NOTE_FOLLOWUPS, NOTE_FOLLOWUP_KEYS, dueNoteFollowUps } from '../lib/reachOutFollowUps';
 
 const normalizeName = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -104,7 +105,11 @@ const DETAIL_NOTES = [
 const DETAIL_FIELDS = [
   ...DETAIL_DOBS.flatMap(d => [d.labelKey, d.dateKey]),
   ...DETAIL_NOTES.map(n => n.key),
+  // A follow-up date per note (see lib/reachOutFollowUps) — "What's going on"
+  // included, so its date rides the same draft/payload as the others.
+  ...NOTE_FOLLOWUP_KEYS,
 ];
+const followUpKeyOf = (noteKey) => NOTE_FOLLOWUPS.find(f => f.noteKey === noteKey)?.dateKey;
 const detailDraftFrom = (c) => Object.fromEntries(DETAIL_FIELDS.map(k => [k, c?.[k] || '']));
 const detailPayloadFrom = (o) => Object.fromEntries(DETAIL_FIELDS.map(k => [k, (o[k] || '').trim()]));
 
@@ -312,6 +317,25 @@ function PersonCell({ name, isMobile, onTap, onHold }) {
       />
       <span className={styles.personName}>{name}</span>
     </td>
+  );
+}
+
+// The small "Follow up" date beside a note. From that day the person shows on
+// the follow-up card at the top of the page until it's marked done.
+function FollowUpPicker({ value, onChange, what, className = styles.input, inline = false }) {
+  return (
+    // A div, not a <label>: a label re-sends the click to the date button inside
+    // it, which opens the calendar and shuts it again in the same tap.
+    <div className={inline ? styles.followPickInline : styles.followPick}>
+      <span className={styles.followPickLabel} aria-hidden="true">🔔 Follow up</span>
+      <DateField
+        className={className}
+        value={value || ''}
+        onChange={e => onChange(e.target.value || '')}
+        title="Show a follow-up for this person on this day"
+        ariaLabel={`Follow-up date for ${what}`}
+      />
+    </div>
   );
 }
 
@@ -683,11 +707,28 @@ export function ReachOutPage() {
     for (const c of decorated) {
       if (c.friendId && !rowByFriend.has(c.friendId)) rowByFriend.set(c.friendId, c);
     }
-    return dueFollowUps(friendsList, iso).map(x => ({
-      ...x,
-      contact: rowByFriend.get(x.friend.id) || null,
-      items: x.items.map(it => ({ ...it, when: followUpWhen(it.date, iso) })),
-    }));
+    // One card per person: a friend's dated Pains and their reach-out row's
+    // dated notes (What's going on / Work / Health / Other) share it.
+    const groups = new Map();
+    const order = [];
+    const groupFor = (key, init) => {
+      if (!groups.has(key)) { groups.set(key, { key, items: [], ...init }); order.push(key); }
+      return groups.get(key);
+    };
+    for (const x of dueFollowUps(friendsList, iso)) {
+      const contact = rowByFriend.get(x.friend.id) || null;
+      const g = groupFor(contact ? `c:${contact.id}` : `f:${x.friend.id}`, { friend: x.friend, contact, name: x.friend.name });
+      for (const it of x.items) g.items.push({ ...it, kind: 'pain', key: `p:${it.itemId}`, when: followUpWhen(it.date, iso) });
+    }
+    for (const x of dueNoteFollowUps(decorated, iso)) {
+      const friend = x.contact.friendId ? friendsList.find(f => f.id === x.contact.friendId) || null : null;
+      const g = groupFor(`c:${x.contact.id}`, { friend, contact: x.contact, name: x.contact.name });
+      for (const it of x.items) {
+        g.items.push({ ...it, kind: 'note', key: `n:${it.dateKey}`, under: it.label, text: it.text, when: followUpWhen(it.date, iso) });
+      }
+    }
+    return order.map(k => groups.get(k)).map(g => ({ ...g, items: g.items.sort((a, b) => a.date.localeCompare(b.date)) }))
+      .sort((a, b) => a.items[0].date.localeCompare(b.items[0].date) || (a.name || '').localeCompare(b.name || ''));
   }, [friendsList, decorated, today]);
   const followUpCount = followUpsDue.reduce((n, x) => n + x.items.length, 0);
 
@@ -710,6 +751,19 @@ export function ReachOutPage() {
     } catch (err) {
       console.error('Could not clear the follow-up:', err);
       window.alert('Could not mark that follow-up done. Please try again.');
+    }
+  }
+
+  // A note follow-up lives on the reach-out row itself: move it, or clear it
+  // ("Done") — the note's text stays.
+  async function setNoteFollowUp(contactId, dateKey, date) {
+    const list = contactsRef.current || [];
+    if (!list.some(c => c.id === contactId)) return;
+    await persist(list.map(c => c.id === contactId ? { ...c, [dateKey]: date || '' } : c));
+    // Keep an open details popup's draft in step, so closing it doesn't write the old date back.
+    if (detailsContact?.id === contactId) {
+      setDetailsDraft(d => (d ? { ...d, [dateKey]: date || '' } : d));
+      if (detailsSavedRef.current) detailsSavedRef.current = { ...detailsSavedRef.current, [dateKey]: date || '' };
     }
   }
 
@@ -922,8 +976,9 @@ export function ReachOutPage() {
         </section>
       ))}
 
-      {/* Follow-ups on what someone is dealing with, set on their Friends pop-up
-          (Pains). Shown from the day picked until marked done. */}
+      {/* Follow-ups on what someone is dealing with — set on their Friends pop-up
+          (Pains) or beside a note on their Reach Out row. Shown from the day
+          picked until marked done. */}
       {followUpsDue.length > 0 && (
         <section className={`${styles.bdayHero} ${styles.followHero}`} aria-label="Follow-ups due">
           <div className={styles.bdayHeroTop}>
@@ -932,40 +987,49 @@ export function ReachOutPage() {
               {followUpCount === 1 ? '1 follow-up to check in on' : `${followUpCount} follow-ups to check in on`}
             </span>
           </div>
-          {followUpsDue.map(({ friend, items, contact }) => (
-            <div key={friend.id} className={styles.bdayCard}>
+          {followUpsDue.map(({ key, name, friend, items, contact }) => (
+            <div key={key} className={styles.bdayCard}>
               {contact
-                ? <button className={styles.bdayName} onClick={() => openDetails(contact)}>{friend.name}</button>
-                : <Link className={styles.bdayName} to={`/friends?open=${friend.id}`}>{friend.name}</Link>}
+                ? <button className={styles.bdayName} onClick={() => openDetails(contact)}>{name}</button>
+                : <Link className={styles.bdayName} to={`/friends?open=${friend.id}`}>{name}</Link>}
               <ul className={styles.followList}>
-                {items.map(it => (
-                  <li key={it.itemId} className={styles.followItem}>
-                    <span className={styles.followText}>
-                      {it.under && <span className={styles.followUnder}>{it.under} › </span>}
-                      {it.text}
-                      <span className={styles.followWhen}>{it.when}</span>
-                    </span>
-                    <DateField
-                      className={styles.followDate}
-                      value={it.date}
-                      onChange={(e) => moveFollowUp(friend, it.itemId, e.target.value)}
-                      clearable={false}
-                      title="Change the follow-up date"
-                      ariaLabel={`Follow-up date for ${it.text} (${friend.name})`}
-                    />
-                    <button
-                      className={styles.followDone}
-                      onClick={() => finishFollowUp(friend, it.itemId)}
-                      aria-label={`Mark the follow-up on ${it.text} for ${friend.name} done`}
-                    >Done</button>
-                  </li>
-                ))}
+                {items.map(it => {
+                  const what = it.text || it.under;
+                  return (
+                    <li key={it.key} className={styles.followItem}>
+                      <span className={styles.followText}>
+                        {it.under && it.text && <span className={styles.followUnder}>{it.under} › </span>}
+                        {what}
+                        <span className={styles.followWhen}>{it.when}</span>
+                      </span>
+                      <DateField
+                        className={styles.followDate}
+                        value={it.date}
+                        onChange={(e) => (it.kind === 'note'
+                          ? setNoteFollowUp(contact.id, it.dateKey, e.target.value)
+                          : moveFollowUp(friend, it.itemId, e.target.value))}
+                        clearable={false}
+                        title="Change the follow-up date"
+                        ariaLabel={`Follow-up date for ${what} (${name})`}
+                      />
+                      <button
+                        className={styles.followDone}
+                        onClick={() => (it.kind === 'note'
+                          ? setNoteFollowUp(contact.id, it.dateKey, '')
+                          : finishFollowUp(friend, it.itemId))}
+                        aria-label={`Mark the follow-up on ${what} for ${name} done`}
+                      >Done</button>
+                    </li>
+                  );
+                })}
               </ul>
               <div className={styles.bdayActions}>
                 {contact && (contact.lastReachOut === todayK
                   ? <span className={styles.bdayDone}>✅ Reached out today</span>
                   : <button className={styles.bdayBtn} onClick={() => setConfirmReach(contact)}>Reach out now</button>)}
-                <Link className={styles.bdayBtnGhost} to={`/friends?open=${friend.id}`}>Open in Contacts</Link>
+                {friend
+                  ? <Link className={styles.bdayBtnGhost} to={`/friends?open=${friend.id}`}>Open in Contacts</Link>
+                  : <button className={styles.bdayBtnGhost} onClick={() => openDetails(contact)}>Details</button>}
               </div>
             </div>
           ))}
@@ -1042,10 +1106,13 @@ export function ReachOutPage() {
               <DateField className={styles.input} value={form.birthday} onChange={e => setForm({ ...form, birthday: e.target.value })} />
             </label>
           </div>
-          <label className={styles.field}>
+          <div className={styles.field}>
             <span>What's going on</span>
-            <input className={styles.input} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="Optional note" />
-          </label>
+            <div className={styles.noteRow}>
+              <input className={styles.input} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="Optional note" aria-label="What's going on" />
+              <FollowUpPicker value={form.noteFollowUp} onChange={v => setForm({ ...form, noteFollowUp: v })} what="What's going on" />
+            </div>
+          </div>
           <div className={styles.field}>
             <span>Other dates of birth</span>
             {DETAIL_DOBS.map(f => (
@@ -1067,16 +1134,20 @@ export function ReachOutPage() {
             ))}
           </div>
           {DETAIL_NOTES.map(f => (
-            <label key={f.key} className={styles.field}>
+            <div key={f.key} className={styles.field}>
               <span>{f.label}</span>
-              <textarea
-                className={`${styles.input} ${styles.noteInput}`}
-                rows={2}
-                value={form[f.key]}
-                onChange={e => setForm({ ...form, [f.key]: e.target.value })}
-                placeholder={f.placeholder}
-              />
-            </label>
+              <div className={styles.noteRow}>
+                <textarea
+                  className={`${styles.input} ${styles.noteInput}`}
+                  rows={2}
+                  value={form[f.key]}
+                  onChange={e => setForm({ ...form, [f.key]: e.target.value })}
+                  placeholder={f.placeholder}
+                  aria-label={f.label}
+                />
+                <FollowUpPicker value={form[followUpKeyOf(f.key)]} onChange={v => setForm({ ...form, [followUpKeyOf(f.key)]: v })} what={f.label} />
+              </div>
+            </div>
           ))}
           <div className={styles.formActions}>
             <button className={styles.btn} onClick={cancelForm}>Cancel</button>
@@ -1271,7 +1342,18 @@ export function ReachOutPage() {
               <h2 className={styles.modalTitle}>{c.name}</h2>
               <dl className={styles.detailList}>
                 {c.category && (<><dt>Category</dt><dd>{c.category}</dd></>)}
-                {c.note && (<><dt>What's going on</dt><dd>{c.note}</dd></>)}
+                {(c.note || draft.noteFollowUp) && (
+                  <><dt>What's going on</dt><dd className={styles.noteStack}>
+                    {c.note && <span className={styles.noteText}>{c.note}</span>}
+                    <FollowUpPicker
+                      className={styles.detailInput}
+                      value={draft.noteFollowUp}
+                      onChange={v => { setField('noteFollowUp', v); saveDetailsDraft({ ...draft, noteFollowUp: v }); }}
+                      what="What's going on"
+                      inline
+                    />
+                  </dd></>
+                )}
                 <dt>Last reach out</dt>
                 <dd>{c._last ? `${fmtMDY(c._last)} · ${c._daysSince === 0 ? 'today' : `${plural(c._daysSince)} ago`}` : '—'}</dd>
                 <dt>Reach out every</dt>
@@ -1330,19 +1412,32 @@ export function ReachOutPage() {
                     </div>
                   ))}
                 </div>
-                {DETAIL_NOTES.map(f => (
-                  <label key={f.key} className={styles.editGroup}>
-                    <span className={styles.editLabel}>{f.label}</span>
-                    <textarea
-                      className={`${styles.detailInput} ${styles.noteInput}`}
-                      rows={2}
-                      value={draft[f.key]}
-                      onChange={e => setField(f.key, e.target.value)}
-                      onBlur={() => saveDetailsDraft(draft)}
-                      placeholder={f.placeholder}
-                    />
-                  </label>
-                ))}
+                {DETAIL_NOTES.map(f => {
+                  const dk = followUpKeyOf(f.key);
+                  return (
+                    <div key={f.key} className={styles.editGroup}>
+                      <span className={styles.editLabel}>{f.label}</span>
+                      <div className={styles.noteStack}>
+                        <textarea
+                          className={`${styles.detailInput} ${styles.noteInput}`}
+                          rows={2}
+                          value={draft[f.key]}
+                          onChange={e => setField(f.key, e.target.value)}
+                          onBlur={() => saveDetailsDraft(draft)}
+                          placeholder={f.placeholder}
+                          aria-label={f.label}
+                        />
+                        <FollowUpPicker
+                          className={styles.detailInput}
+                          value={draft[dk]}
+                          onChange={v => { setField(dk, v); saveDetailsDraft({ ...draft, [dk]: v }); }}
+                          what={f.label}
+                          inline
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className={styles.modalActions}>
