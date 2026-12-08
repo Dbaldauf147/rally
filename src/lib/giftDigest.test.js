@@ -29,16 +29,29 @@ describe('secretSantaGifts', () => {
     const [g] = run();
     expect(g).toMatchObject({ eventId: 'e1', title: 'Christmas', year: 2026, daysUntil: 33 });
     expect(g.rows).toEqual([
-      { role: 'Secret Santa pick', name: 'Milan Sova', found: true, ideas: ['Whisky'] },
-      { role: 'Secret Santa pick — Sibs', name: 'Amy Baldauf', found: true, ideas: [] },
-      { role: 'Secret Santa pick — Kids', name: null, found: false, ideas: [] },
-      { role: 'Also buying for', name: 'Joanne (Joo Yeon) Seo', found: true, ideas: ['Candle'] },
-      { role: 'Mom', name: 'Sally Baldauf', found: true, ideas: ['Garden gloves'] },
-      { role: 'Dad', name: 'Brian Baldauf', found: false, ideas: [] },
-      { role: 'Also buying for', name: 'Yejoon', found: false, ideas: [] },
-      { role: 'Also buying for', name: 'Shannon Seo', found: false, ideas: [] },
-      { role: 'Also buying for', name: 'Uncle Bob', found: false, ideas: [] },
+      { key: 'pick:main', role: 'Secret Santa pick', name: 'Milan Sova', found: true, ideas: ['Whisky'], got: false, gift: '' },
+      { key: 'pick:sibs', role: 'Secret Santa pick — Sibs', name: 'Amy Baldauf', found: true, ideas: [], got: false, gift: '' },
+      { key: 'pick:kids', role: 'Secret Santa pick — Kids', name: null, found: false, ideas: [], got: false, gift: '' },
+      { key: 'person:joanne', role: 'Also buying for', name: 'Joanne (Joo Yeon) Seo', found: true, ideas: ['Candle'], got: false, gift: '' },
+      { key: 'person:sally baldauf', role: 'Mom', name: 'Sally Baldauf', found: true, ideas: ['Garden gloves'], got: false, gift: '' },
+      { key: 'person:brian baldauf', role: 'Dad', name: 'Brian Baldauf', found: false, ideas: [], got: false, gift: '' },
+      { key: 'person:yejoon', role: 'Also buying for', name: 'Yejoon', found: false, ideas: [], got: false, gift: '' },
+      { key: 'person:shannon seo', role: 'Also buying for', name: 'Shannon Seo', found: false, ideas: [], got: false, gift: '' },
+      { key: 'person:uncle bob', role: 'Also buying for', name: 'Uncle Bob', found: false, ideas: [], got: false, gift: '' },
     ]);
+  });
+
+  it('carries what has been bought for this event and year', () => {
+    const giftStatus = {
+      e1: {
+        2026: { 'pick:main': { got: true, gift: 'Bourbon' }, 'person:sally baldauf': { got: false, gift: 'Scarf (ordered)' } },
+        2025: { 'person:joanne': { got: true, gift: 'Old year' } },
+      },
+    };
+    const [g] = run({ userDoc: { ...userDoc, giftStatus } });
+    expect(g.rows.find((r) => r.key === 'pick:main')).toMatchObject({ got: true, gift: 'Bourbon' });
+    expect(g.rows.find((r) => r.key === 'person:sally baldauf')).toMatchObject({ got: false, gift: 'Scarf (ordered)' });
+    expect(g.rows.find((r) => r.key === 'person:joanne')).toMatchObject({ got: false, gift: '' });
   });
 
   it('waits for names to be drawn, and drops the event once it has passed', () => {

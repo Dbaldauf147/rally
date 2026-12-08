@@ -185,3 +185,56 @@ export function addGenericIdea(saved, raw) {
   if (list.length >= MAX_GENERIC_IDEAS) return { error: `The list is full (${MAX_GENERIC_IDEAS} ideas). Remove one first.` };
   return { list: [...list, idea] };
 }
+
+// What the owner has bought, kept per event and per year on their user doc:
+//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, gift } } } }
+// `got` is the tick ("bought it"), `gift` what they got, in their own words.
+// A Secret Santa pick is keyed by its draw, not by who was drawn, so the row
+// keeps its note if a guest is renamed; everyone else is keyed by name.
+
+/** The key one row of the list is saved under. */
+export function giftRowKey(row) {
+  if (row?.kind === 'pick') return `pick:${String(row.drawId || '').trim() || 'main'}`;
+  const name = norm(row?.name);
+  return name ? `person:${name}` : '';
+}
+
+const GIFT_TEXT_MAX = 300;
+
+/** One saved entry, tidied: { got: boolean, gift: string }. */
+export function cleanGiftEntry(v) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  return { got: o.got === true, gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX) };
+}
+
+/** The saved entries for one event's year, tidied: { [rowKey]: { got, gift } }. */
+export function giftStatusFor(saved, eventId, year) {
+  const all = saved && typeof saved === 'object' ? saved : {};
+  const forYear = all?.[eventId]?.[String(year)];
+  const out = {};
+  if (!forYear || typeof forYear !== 'object' || Array.isArray(forYear)) return out;
+  for (const [k, v] of Object.entries(forYear)) {
+    if (k) out[k] = cleanGiftEntry(v);
+  }
+  return out;
+}
+
+/** How many of `keys` are ticked off in `status`. */
+export const giftsBought = (status, keys) => (Array.isArray(keys) ? keys : [])
+  .filter((k) => status?.[k]?.got === true).length;
+
+// The scheduled gift email's settings, on the owner's user doc as `giftEmail`.
+// `frequency` is 'daily' or 'weekly'; a weekly email goes on `sendWeekday`
+// (0 = Sunday). It goes out at 8 AM in `timezone` — see api/gift-digest.js.
+export const GIFT_EMAIL_FREQUENCIES = ['daily', 'weekly'];
+export function cleanGiftEmail(v) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const day = Number(o.sendWeekday);
+  return {
+    enabled: o.enabled === true,
+    frequency: GIFT_EMAIL_FREQUENCIES.includes(o.frequency) ? o.frequency : 'weekly',
+    sendWeekday: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
+    timezone: typeof o.timezone === 'string' && o.timezone ? o.timezone : 'America/New_York',
+    lastSentDate: typeof o.lastSentDate === 'string' ? o.lastSentDate : '',
+  };
+}
