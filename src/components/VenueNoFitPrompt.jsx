@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  applyListEdits, categoryState, normalizeReasonList, reasonKey, reasonTree, renameReasons, splitReason, standardReason, subReason,
+  applyListEdits, categoryState, moveReason, normalizeReasonList, reasonKey, reasonTree, renameReasons, splitReason, standardReason, subReason,
   toggleCategory, toggleSubReason,
 } from '../lib/venueNoFit';
+import { VenueReasonVenues } from './VenueReasonVenues';
 import styles from './WeddingPage.module.css';
 import vs from './WeddingVenues.module.css';
 
@@ -15,8 +16,13 @@ import vs from './WeddingVenues.module.css';
 
    Reasons can be categories with sub-reasons under them ("Too expensive" →
    "Venue fee", "Per person"): tick the category for all of it, or just some
-   of its sub-reasons (lib/venueNoFit.js). */
-export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList }) {
+   of its sub-reasons (lib/venueNoFit.js).
+
+   Drag a reason onto a category to put it under it, or a sub-reason onto
+   the strip at the top to make it a reason of its own — saved like a rename
+   from "Edit list", so it moves on every venue. Double-click a count to see
+   the venues behind it and change their status in one go. */
+export function VenueNoFitPrompt({ venue, options, list: savedList = [], venues = [], onSave, onCancel, onEditList, onBulkStatus }) {
   // Checked reasons by key, with the spelling to show for each.
   const [checked, setChecked] = useState(() => new Map((venue.noFitReasons || []).map((r) => [reasonKey(r), r])));
   // Reasons added in this pop-up, shown with the others until it's saved.
@@ -31,6 +37,12 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
   const [rows, setRows] = useState(null);
   const inputRef = useRef(null);
   const nextId = useRef(0);
+  // Drag and drop: the reason being dragged, and where it would land
+  // (a category's reason, or TOP for "a reason of its own").
+  const [dragging, setDragging] = useState(null);
+  const [dropOn, setDropOn] = useState(null);
+  // The venues pop-up: { reason, ids } while open.
+  const [showing, setShowing] = useState(null);
 
   const list = useMemo(() => {
     const base = [...options];
@@ -49,11 +61,12 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();
-      if (subFor) { setSubFor(null); setSubTyped(''); } else if (rows) setRows(null); else onCancel();
+      if (showing) setShowing(null);
+      else if (subFor) { setSubFor(null); setSubTyped(''); } else if (rows) setRows(null); else onCancel();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onCancel, rows, subFor]);
+  }, [onCancel, rows, subFor, showing]);
 
   const addTyped = () => {
     const r = standardReason(typed, list.map((o) => o.reason));
@@ -83,6 +96,68 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
     const withCats = [...added, ...chosen].flatMap((r) => { const [cat, sub] = splitReason(r); return sub ? [cat, r] : [r]; });
     const fresh = normalizeReasonList(withCats).filter((r) => !known.has(reasonKey(r)) && !offListKeys.has(reasonKey(r)));
     onSave(chosen, fresh, notes.trim());
+  };
+
+  /* ── Drag and drop ── */
+  const TOP = '\u0000top';
+  const savedKeys = new Set(normalizeReasonList(savedList).map(reasonKey));
+  const renameChecked = (renames) => setChecked((m) => {
+    const next = new Map();
+    for (const [, r] of m) { const [to] = renameReasons([r], renames); if (to) next.set(reasonKey(to), to); }
+    return next;
+  });
+  const dropInto = (toCategory) => {
+    const r = dragging;
+    setDragging(null);
+    setDropOn(null);
+    if (!r) return;
+    if (savedKeys.has(reasonKey(r))) {
+      const moved = moveReason(savedList, r, toCategory);
+      if (!moved) return;
+      renameChecked(moved.renames);
+      onEditList(moved.list, moved.renames);
+      return;
+    }
+    // Added in this pop-up (or no longer on the list): only moved here, and
+    // saved with the venue like any other reason typed in.
+    const moved = moveReason([...savedList, ...added, r], r, toCategory);
+    if (!moved) return;
+    setAdded((a) => normalizeReasonList(a.map((x) => (reasonKey(x) === reasonKey(r) ? moved.to : x))));
+    renameChecked(moved.renames);
+  };
+  // Where a drag over this row would put it: under the row's category.
+  const canDrop = (toCategory) => !!dragging && !!moveReason([...savedList, ...added, dragging], dragging, toCategory);
+  const dropProps = (toCategory, key) => ({
+    onDragOver: (e) => {
+      if (!canDrop(toCategory)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dropOn !== key) setDropOn(key);
+    },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget) && dropOn === key) setDropOn(null); },
+    onDrop: (e) => { e.preventDefault(); dropInto(toCategory); },
+  });
+  const dragProps = (reason, movable) => (movable ? {
+    draggable: true,
+    onDragStart: (e) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', reason);
+      setDragging(reason);
+    },
+    onDragEnd: () => { setDragging(null); setDropOn(null); },
+    title: 'Drag onto a category to put it under it',
+  } : {});
+
+  /* ── The venues behind a count ── */
+  const venuesWith = (reason, isCategory) => {
+    const k = reasonKey(reason);
+    return (venues || []).filter((v) => v.id !== venue.id && v.status === 'Not a fit' && (v.noFitReasons || []).some((r) => (
+      reasonKey(r) === k || (isCategory && reasonKey(splitReason(r)[0]) === k)
+    ))).map((v) => v.id);
+  };
+  const openVenues = (reason, isCategory) => {
+    const ids = venuesWith(reason, isCategory);
+    if (ids.length) setShowing({ reason, ids });
   };
 
   /* ── Editing the list ── */
@@ -132,7 +207,20 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
     onEditList(nextList, renames);
   };
 
-  const count = (o) => o.count > 0 && <span className={vs.noFitCount} title={`On ${o.count} other venue${o.count === 1 ? '' : 's'}`}>{o.count}</span>;
+  // The count: double-click (or Enter) for the venues behind it. A click on its
+  // own does nothing — it sits inside the checkbox's label.
+  const count = (o, isCategory = false) => o.count > 0 && (
+    <span
+      className={`${vs.noFitCount} ${vs.noFitCountOpen}`}
+      role="button"
+      tabIndex={0}
+      title={`On ${o.count} other venue${o.count === 1 ? '' : 's'} — double-click to see them`}
+      aria-label={`See the venues with ${o.reason}`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); openVenues(o.reason, isCategory); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openVenues(o.reason, isCategory); } }}
+    >{o.count}</span>
+  );
   const tags = (o) => (
     <>
       {o.isNew && <span className={vs.noFitCount}>new</span>}
@@ -183,16 +271,31 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
         ) : (
           <div className={styles.modalBody}>
             <p className={styles.modalHint}>
-              Check at least one. Tick a category for all of it, or just some of its sub-reasons. Reasons you add are kept here for the next venue.{' '}
+              Check at least one. Tick a category for all of it, or just some of its sub-reasons. Reasons you add are kept here for the next venue. Drag a reason onto a category to move it under it; double-click a number to see those venues.{' '}
               <button type="button" className={vs.noFitEditLink} onClick={startEditing}>Edit list</button>
             </p>
             <div className={vs.noFitList}>
+              {dragging && splitReason(dragging)[1] && (
+                <div
+                  className={dropOn === TOP ? `${vs.noFitDropTop} ${vs.noFitDropOn}` : vs.noFitDropTop}
+                  {...dropProps(null, TOP)}
+                >Drop here to make it a reason of its own</div>
+              )}
               {tree.map((n) => {
                 const state = categoryState(n, checked);
+                const target = dropOn === n.reason;
                 return (
-                  <div key={n.reason} className={vs.noFitGroup}>
+                  <div
+                    key={n.reason}
+                    className={target ? `${vs.noFitGroup} ${vs.noFitDropOn}` : vs.noFitGroup}
+                    {...dropProps(n.reason, n.reason)}
+                  >
                     <div className={vs.noFitCatRow}>
-                      <label className={vs.noFitOption}>
+                      <label
+                        className={dragging === n.reason ? `${vs.noFitOption} ${vs.noFitDragging}` : vs.noFitOption}
+                        {...dragProps(n.reason, !n.children.length)}
+                      >
+                        {!n.children.length && <span className={vs.noFitGrip} aria-hidden="true">⠿</span>}
                         <input
                           type="checkbox"
                           checked={state === 'all'}
@@ -201,7 +304,7 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
                           aria-label={n.children.length ? `${n.reason} (all)` : n.reason}
                         />
                         <span>{n.reason}</span>
-                        {count(n)}
+                        {count(n, n.children.length > 0)}
                         {tags(n)}
                       </label>
                       <button
@@ -215,7 +318,12 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
                     {(n.children.length > 0 || subFor === n.reason) && (
                       <div className={vs.noFitSubs}>
                         {n.children.map((c) => (
-                          <label key={c.reason} className={`${vs.noFitOption} ${vs.noFitSubOption}`}>
+                          <label
+                            key={c.reason}
+                            className={`${vs.noFitOption} ${vs.noFitSubOption}${dragging === c.reason ? ` ${vs.noFitDragging}` : ''}`}
+                            {...dragProps(c.reason, true)}
+                          >
+                            <span className={vs.noFitGrip} aria-hidden="true">⠿</span>
                             <input
                               type="checkbox"
                               checked={state === 'all' || checked.has(reasonKey(c.reason))}
@@ -291,6 +399,15 @@ export function VenueNoFitPrompt({ venue, options, onSave, onCancel, onEditList 
           )}
         </div>
       </form>
+      {showing && (
+        <VenueReasonVenues
+          reason={showing.reason}
+          venueIds={showing.ids}
+          venues={venues}
+          onSetStatus={onBulkStatus}
+          onClose={() => setShowing(null)}
+        />
+      )}
     </div>
   );
 }

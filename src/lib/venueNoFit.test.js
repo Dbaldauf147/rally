@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_NO_FIT_REASONS, SUB_SEP, applyListEdits, bulkNoFitReasons, categoryState, formatReasons, noFitReasonList, reasonKey, reasonTree, splitReason, subReason, toggleCategory, toggleSubReason, noFitReasonOptions, normalizeReasonList, renameReasons, standardReason,
+  moveReason, DEFAULT_NO_FIT_REASONS, SUB_SEP, applyListEdits, bulkNoFitReasons, categoryState, formatReasons, noFitReasonList, reasonKey, reasonTree, splitReason, subReason, toggleCategory, toggleSubReason, noFitReasonOptions, normalizeReasonList, renameReasons, standardReason,
 } from './venueNoFit.js';
 import { normalizeVenue } from './weddingVenues.js';
 
@@ -179,5 +179,39 @@ describe('sub-reasons through the Why not a fit column', () => {
     const text = cellValue(v, 'noFit');
     const back = withCellValue(normalizeVenue({ id: 'v', name: 'V', status: 'Not a fit' }), 'noFit', text);
     expect(back.noFitReasons).toEqual(v.noFitReasons);
+  });
+});
+
+describe('moveReason (drag and drop)', () => {
+  const list = ['Location', 'Location › Hamptons', 'Long Island', 'Too expensive', 'Too expensive › Per person'];
+
+  it('puts a reason under a category, where it was in the list', () => {
+    expect(moveReason(list, 'Long Island', 'Location')).toEqual({
+      list: ['Location', 'Location › Hamptons', 'Location › Long Island', 'Too expensive', 'Too expensive › Per person'],
+      renames: { 'Long Island': 'Location › Long Island' },
+      to: 'Location › Long Island',
+    });
+  });
+
+  it('takes a sub-reason out to a reason of its own, or across to another category', () => {
+    expect(moveReason(list, 'Location › Hamptons', null).renames).toEqual({ 'Location › Hamptons': 'Hamptons' });
+    expect(moveReason(list, 'Location › Hamptons', 'Too expensive').list).toContain('Too expensive › Hamptons');
+  });
+
+  it('merges into a reason that already has that name', () => {
+    const out = moveReason(['Hamptons', 'Location', 'Location › Hamptons'], 'Location › Hamptons', null);
+    expect(out.list).toEqual(['Hamptons', 'Location']);
+    expect(renameReasons(['Location › Hamptons', 'Hamptons'], out.renames)).toEqual(['Hamptons']);
+  });
+
+  it('refuses moves that go nowhere or would nest two deep', () => {
+    expect(moveReason(list, 'Long Island', null)).toBeNull();
+    expect(moveReason(list, 'Location › Hamptons', 'Location')).toBeNull();
+    expect(moveReason(list, 'Location', 'Too expensive')).toBeNull();
+    expect(moveReason(list, 'Long Island', 'Long Island')).toBeNull();
+  });
+
+  it('gives a category seen only through its sub-reasons a line of its own', () => {
+    expect(moveReason(['Cost › Fee', 'Remote'], 'Remote', 'Cost').list).toEqual(['Cost', 'Cost › Fee', 'Cost › Remote']);
   });
 });
