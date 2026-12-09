@@ -228,3 +228,38 @@ export function formatReasons(reasons, sep = ' · ') {
   }
   return groups.map((g) => (g.subs.length && !g.whole ? `${g.cat}: ${g.subs.join(', ')}` : g.cat)).join(sep);
 }
+
+/* Drag and drop in the pop-up: `reason` moved under the category `toCategory`
+   (it becomes "Category › Reason"), or out to a reason of its own when
+   `toCategory` is null. A category that has sub-reasons of its own can't go
+   under another — there is only one level. Returns { list, renames, to } to
+   save like an edit of the list (the move carries onto every venue with that
+   reason), or null when there's nothing to move. Dropping onto a reason that
+   already has the same name merges the two. */
+export function moveReason(list, reason, toCategory) {
+  const from = str(reason);
+  const [cat, sub] = splitReason(from);
+  if (!cat) return null;
+  const leaf = sub || cat;
+  const target = toCategory ? splitReason(toCategory)[0] : '';
+  const all = normalizeReasonList(list);
+  if (!sub && all.some((r) => { const [c, s] = splitReason(r); return s && reasonKey(c) === reasonKey(cat); })) return null;
+  if (target && reasonKey(target) === reasonKey(cat) && !sub) return null; // onto itself
+  const wanted = target ? subReason(target, leaf) : leaf;
+  if (reasonKey(wanted) === reasonKey(from)) return null;
+  const to = standardReason(wanted, all);
+  const fromK = reasonKey(from);
+  let placed = false;
+  const next = all.map((r) => {
+    if (reasonKey(r) !== fromK) return r;
+    placed = true;
+    return to;
+  });
+  if (!placed) next.push(to);
+  // Moving into a category only seen through its sub-reasons gives it a line.
+  if (target && !next.some((r) => reasonKey(r) === reasonKey(target))) {
+    const at = next.findIndex((r) => reasonKey(splitReason(r)[0]) === reasonKey(target));
+    next.splice(at < 0 ? next.length : at, 0, target);
+  }
+  return { list: normalizeReasonList(next), renames: { [from]: to }, to };
+}

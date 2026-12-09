@@ -315,3 +315,23 @@
 .statusHistoryName { min-width: 0; }
 .statusHistoryDate { padding: 0.1rem 0.3rem; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 0.8rem; }
 .statusHistoryNone { display: block; margin-top: 0.35rem; font-size: 0.75rem; color: var(--color-text-muted); }
+
+/* Drag and drop in the "Why isn't … a fit?" pop-up. */
+.noFitGrip { color: var(--color-text-muted); font-size: 0.8rem; cursor: grab; margin-right: -0.2rem; opacity: 0.55; user-select: none; }
+.noFitOption[draggable="true"]:hover .noFitGrip { opacity: 1; }
+.noFitDragging { opacity: 0.45; }
+.noFitDropOn { outline: 2px dashed var(--color-accent); outline-offset: 1px; border-radius: var(--radius-sm); background: var(--color-surface-alt); }
+.noFitDropTop { padding: 0.55rem; margin-bottom: 0.35rem; border: 2px dashed var(--color-border); border-radius: var(--radius-sm); font-size: 0.82rem; color: var(--color-text-muted); text-align: center; }
+.noFitDropTop.noFitDropOn { border-color: var(--color-accent); color: var(--color-accent); outline: none; }
+.noFitCountOpen { cursor: pointer; user-select: none; }
+.noFitCountOpen:hover { background: var(--color-accent); color: #fff; }
+
+/* The venues behind a reason's count. */
+.reasonVenuesOverlay { z-index: 410; }
+.reasonVenuesAll { font-weight: 600; border-bottom: 1px solid var(--color-border); border-radius: 0; margin-bottom: 0.25rem; }
+.reasonVenueText { display: flex; flex-direction: column; min-width: 0; }
+.reasonVenueName { font-weight: 500; }
+.reasonVenueMeta { font-size: 0.76rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reasonVenuesDone { margin: 0.6rem 0 0; font-size: 0.85rem; color: #15803d; }
+.reasonVenuesNowrap { white-space: nowrap; }
+.reasonVenuesSelect { width: auto; min-width: 0; flex: 0 1 12rem; }

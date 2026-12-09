@@ -682,6 +682,25 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
     persist(next, { weddingVenueNoFitReasonList: list }).catch(saveError);
   };
 
+  // From the pop-up's venue list (double-click a reason's count): one status
+  // on several venues. Returns how many changed; Undo puts them back.
+  const setStatusOn = async (ids, status) => {
+    const before = venuesRef.current;
+    const next = bulkSetField(before, new Set(ids), 'status', status);
+    const changed = next.filter((v, i) => v !== before[i]).length;
+    if (!changed) return 0;
+    const was = new Map(before.filter((v, i) => v !== next[i]).map((v) => [v.id, v]));
+    try {
+      await persist(next);
+      setMessage({
+        type: 'ok',
+        text: `Set the status to “${status}” on ${changed} venue${changed === 1 ? '' : 's'}.`,
+        undo: () => { persist(venuesRef.current.map((v) => was.get(v.id) || v)).catch(saveError); setMessage(null); },
+      });
+    } catch (err) { saveError(err); return 0; }
+    return changed;
+  };
+
   const saveColumns = (next, extra = {}) => {
     setColConfig(next);
     if (!user) return Promise.resolve();
@@ -1870,7 +1889,16 @@ export function WeddingVenues({ subnav, hiddenOnly = false } = {}) {
         </div>
       )}
       {noFitFor && (
-        <VenueNoFitPrompt venue={noFitFor.venue} options={noFitOptions} onSave={saveNoFit} onCancel={closeNoFit} onEditList={editNoFitList} />
+        <VenueNoFitPrompt
+          venue={noFitFor.venue}
+          options={noFitOptions}
+          list={noFitList}
+          venues={venues}
+          onSave={saveNoFit}
+          onCancel={closeNoFit}
+          onEditList={editNoFitList}
+          onBulkStatus={setStatusOn}
+        />
       )}
       {replyTo && (
         <VenueReplyDraft
