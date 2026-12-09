@@ -231,7 +231,7 @@ export function VenueNoFitPrompt({ venue, options, list: savedList = [], venues 
   return (
     <div className={`${styles.modalOverlay} ${vs.noFitOverlay}`} onClick={onCancel}>
       <form
-        className={`${styles.modal} ${vs.noFitModal}`}
+        className={`${styles.modal} ${vs.noFitModal}${rows ? '' : ` ${vs.noFitWide}`}`}
         role="dialog"
         aria-modal="true"
         aria-label={`Why is ${venue.name || 'this venue'} not a fit?`}
@@ -270,11 +270,10 @@ export function VenueNoFitPrompt({ venue, options, list: savedList = [], venues 
           </div>
         ) : (
           <div className={styles.modalBody}>
-            <p className={styles.modalHint}>
-              Check at least one. Tick a category for all of it, or just some of its sub-reasons. Reasons you add are kept here for the next venue. Drag a reason onto a category to move it under it; double-click a number to see those venues.{' '}
+            <p className={`${styles.modalHint} ${vs.noFitEditBar}`}>
               <button type="button" className={vs.noFitEditLink} onClick={startEditing}>Edit list</button>
             </p>
-            <div className={vs.noFitList}>
+            <div className={`${vs.noFitList} ${vs.noFitColumns}`}>
               {dragging && splitReason(dragging)[1] && (
                 <div
                   className={dropOn === TOP ? `${vs.noFitDropTop} ${vs.noFitDropOn}` : vs.noFitDropTop}
