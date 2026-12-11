@@ -139,7 +139,7 @@
   display: flex; align-items: center; justify-content: center; padding: 16px;
 }
 .pop {
-  width: 100%; max-width: 640px; max-height: min(88vh, 900px);
+  width: min(1200px, 100%); height: min(92vh, 1100px);
   display: flex; flex-direction: column;
   background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
   padding: 1.25rem 1.4rem 1rem;
@@ -160,11 +160,24 @@
 .leveled .row { padding-left: 0; }
 .levelHeader { margin-top: 0.7rem; border-bottom: 1px solid var(--color-border); border-radius: 6px 6px 0 0; }
 .leveled .levelHeader:first-child { margin-top: 0; }
-.levelHeader .itemInput { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+.levelHeader .itemInput { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
 .levelSub { margin-top: 0.3rem; padding-left: 0.9rem !important; }
 .levelSub .itemInput { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-accent); }
 .levelItem { padding-left: calc(0.9rem + (var(--depth, 2) - 2) * 1.2rem) !important; }
 .levelItem .bullet { background: var(--color-text-secondary); }
+
+/* Drag and drop in the pop-up. */
+.dragHandle {
+  flex-shrink: 0; align-self: stretch; display: flex; align-items: center;
+  padding: 0 0.3rem; margin-left: -0.2rem;
+  color: var(--color-text-muted); opacity: 0.35; font-size: 0.95rem; line-height: 1;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.row:hover .dragHandle, .dragHandle:hover { opacity: 1; }
+.popDragging, .popDragging * { cursor: grabbing !important; user-select: none; }
+.dragging { opacity: 0.35; background: var(--color-surface-alt); }
+.dropBefore { box-shadow: inset 0 3px 0 var(--color-accent); }
+.dropAfter { box-shadow: inset 0 -3px 0 var(--color-accent); }
 
 .levelSelect {
   flex-shrink: 0; font: inherit; font-size: 0.72rem; font-weight: 600; color: var(--color-text-muted);
@@ -175,7 +188,11 @@
 
 @media (max-width: 600px) {
   .popOverlay { padding: 8px; align-items: flex-end; }
-  .pop { max-height: 92vh; padding: 1rem; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .pop { height: 92vh; padding: 1rem; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   .popAdd .addBtn { flex: 1; white-space: nowrap; padding-left: 0.4rem; padding-right: 0.4rem; }
   .popTitle { min-width: 0; }
+}
+
+@media (hover: none) {
+  .dragHandle { opacity: 0.7; font-size: 1.15rem; padding: 0 0.5rem; }
 }

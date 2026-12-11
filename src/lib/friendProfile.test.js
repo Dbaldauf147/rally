@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   normalizeItems, profileForEditing, profileForSaving, hasProfile,
-  insertItem, indentItem, outdentItem, removeItem, moveItem,
+  insertItem, indentItem, outdentItem, removeItem, moveItem, dropItem,
   parseOutline, mergeParsed, DEFAULT_SECTIONS, lineHint,
   setItemFollowUp, offersFollowUp, followUpsOf, dueFollowUps, clearFollowUp, setFollowUp, followUpWhen,
   setItemDepth, maxDepthAt, previewOf,
@@ -224,5 +224,33 @@ describe('header / subheader / item levels', () => {
       { id: 'r0', text: 'Food', subs: ['Pasta', 'Sushi'], count: 3 },
       { id: 'r4', text: 'Outdoors', subs: [], count: 0 },
     ]);
+  });
+});
+
+describe('dropItem', () => {
+  const likes = rows(['Food', 0], ['Pasta', 1], ['Cacio e pepe', 2], ['Spa', 1], ['Music', 0], ['Jazz', 1]);
+
+  it('moves a row with what is under it, keeping its level', () => {
+    expect(shape(dropItem(likes, 1, 5))).toEqual(['Food', '-Spa', 'Music', '-Pasta', '--Cacio e pepe', '-Jazz']);
+    expect(shape(dropItem(likes, 3, 1))).toEqual(['Food', '-Spa', '-Pasta', '--Cacio e pepe', 'Music', '-Jazz']);
+    expect(shape(dropItem(likes, 5, 6))).toEqual(shape(likes));
+    expect(shape(dropItem(likes, 4, 0))).toEqual(['Music', '-Jazz', 'Food', '-Pasta', '--Cacio e pepe', '-Spa']);
+  });
+
+  it('can drop at the end', () => {
+    expect(shape(dropItem(likes, 0, 6))).toEqual(['Music', '-Jazz', 'Food', '-Pasta', '--Cacio e pepe', '-Spa']);
+  });
+
+  it('pulls a row up to fit where it lands', () => {
+    // An item dropped straight under a header becomes a subheader.
+    expect(shape(dropItem(likes, 2, 5))).toEqual(['Food', '-Pasta', '-Spa', 'Music', '-Cacio e pepe', '-Jazz']);
+    // Nothing but a header can be first.
+    expect(shape(dropItem(likes, 1, 0))[0]).toBe('Pasta');
+  });
+
+  it('does nothing when dropped into itself', () => {
+    expect(dropItem(likes, 1, 2)).toEqual(likes);
+    expect(dropItem(likes, 1, 3)).toEqual(likes);
+    expect(dropItem(likes, 1, 1)).toEqual(likes);
   });
 });
