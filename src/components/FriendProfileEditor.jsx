@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   insertItem, setItemText, indentItem, outdentItem, removeItem, moveItem,
   parseOutline, mergeParsed, makeId, normalizeItems, lineHint,
-  offersFollowUp, setItemFollowUp, setItemDepth, maxDepthAt, previewOf,
+  offersFollowUp, setItemFollowUp, setItemDepth, maxDepthAt, previewOf, dropItem,
 } from '../lib/friendProfile';
 import { DateField } from './DateField';
 import styles from './FriendProfileEditor.module.css';
@@ -48,6 +48,10 @@ export function FriendProfileEditor({ value, onChange }) {
   // The section open in the pop-up, by id.
   const [openId, setOpenId] = useState(null);
   const openSection = sections.find((s) => s.id === openId) || null;
+  // A row being dragged in the pop-up: which row (with what's under it), and
+  // the gap it would land in — the index of the row it goes before.
+  const [drag, setDrag] = useState(null);
+  const popBody = useRef(null);
 
   useEffect(() => {
     const id = pendingFocus.current;
@@ -137,6 +141,57 @@ export function FriendProfileEditor({ value, onChange }) {
     setPasteText('');
   }
 
+  /* Dragging a row by its handle. Pointer events rather than HTML drag and
+     drop, so it works the same with a finger as with a mouse. The gap is read
+     off the rows on screen: the first row (outside the one being dragged)
+     whose middle is below the pointer is the one it lands before. */
+  function blockEndOf(items, from) {
+    let end = from + 1;
+    while (end < items.length && items[end].depth > items[from].depth) end += 1;
+    return end;
+  }
+
+  function gapAt(s, from, y) {
+    const end = blockEndOf(s.items, from);
+    const els = popBody.current ? [...popBody.current.querySelectorAll('li[data-index]')] : [];
+    for (const el of els) {
+      const i = Number(el.dataset.index);
+      if (i >= from && i < end) continue;
+      const r = el.getBoundingClientRect();
+      if (y < r.top + r.height / 2) return i;
+    }
+    return s.items.length;
+  }
+
+  function startDrag(e, s, i) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    document.activeElement?.blur?.();
+    setDrag({ sectionId: s.id, from: i, gap: i, y: e.clientY });
+  }
+
+  function moveDrag(e, s) {
+    if (!drag) return;
+    const body = popBody.current;
+    if (body) {
+      // Near the top or bottom edge, scroll the list along.
+      const r = body.getBoundingClientRect();
+      const edge = 40;
+      if (e.clientY < r.top + edge) body.scrollTop -= 12;
+      else if (e.clientY > r.bottom - edge) body.scrollTop += 12;
+    }
+    const gap = gapAt(s, drag.from, e.clientY);
+    if (gap !== drag.gap) setDrag({ ...drag, gap });
+  }
+
+  function endDrag(s) {
+    if (!drag) return;
+    const { from, gap } = drag;
+    setDrag(null);
+    if (gap !== from) setItems(s.id, dropItem(s.items, from, gap));
+  }
+
   function closePopup() {
     setOpenId(null);
     if (pasteFor === openId) { setPasteFor(null); setPasteText(''); }
@@ -166,12 +221,36 @@ export function FriendProfileEditor({ value, onChange }) {
     <ul className={`${styles.outline} ${levels ? styles.leveled : ''}`}>
       {s.items.map((item, i) => {
         const level = levelOf(item.depth);
+        const dragging = levels && drag && drag.sectionId === s.id;
+        const inBlock = dragging && i >= drag.from && i < blockEndOf(s.items, drag.from);
+        const moves = dragging && drag.gap !== drag.from && drag.gap !== blockEndOf(s.items, drag.from);
+        const dropBefore = moves && drag.gap === i;
+        const dropAfter = moves && drag.gap === s.items.length && i === s.items.length - 1;
         return (
           <li
             key={item.id}
-            className={`${styles.row} ${item.depth === 0 ? styles.top : ''} ${levels ? styles[LEVEL_CLASS[level]] : ''}`}
+            data-index={i}
+            className={[
+              styles.row,
+              item.depth === 0 ? styles.top : '',
+              levels ? styles[LEVEL_CLASS[level]] : '',
+              inBlock ? styles.dragging : '',
+              dropBefore ? styles.dropBefore : '',
+              dropAfter ? styles.dropAfter : '',
+            ].join(' ')}
             style={{ '--depth': item.depth }}
           >
+            {levels && (
+              <span
+                className={styles.dragHandle}
+                onPointerDown={(e) => startDrag(e, s, i)}
+                onPointerMove={(e) => moveDrag(e, s)}
+                onPointerUp={() => endDrag(s)}
+                onPointerCancel={() => setDrag(null)}
+                title="Drag to move"
+                aria-hidden="true"
+              >⠿</span>
+            )}
             {!(levels && level < 2) && <span className={styles.bullet} aria-hidden="true" />}
             <input
               ref={(el) => { if (el) inputs.current.set(item.id, el); else inputs.current.delete(item.id); }}
@@ -286,9 +365,9 @@ export function FriendProfileEditor({ value, onChange }) {
           <button type="button" className={styles.tool} onClick={() => setPasteFor(pasteFor === openSection.id ? null : openSection.id)}>Paste list</button>
           <button type="button" className={styles.popDone} onClick={closePopup}>Done</button>
         </div>
-        <p className={styles.popHint}>Headers group the list, subheaders split a header up, and items are the specifics. Enter adds the next line at the same level; Tab nests it.</p>
+        <p className={styles.popHint}>Headers group the list, subheaders split a header up, and items are the specifics. Enter adds the next line at the same level; Tab nests it. Drag ⠿ to move a line and everything under it.</p>
         {pasteBox(openSection)}
-        <div className={styles.popBody}>
+        <div className={`${styles.popBody} ${drag ? styles.popDragging : ''}`} ref={popBody}>
           {openSection.items.length ? outline(openSection, { levels: true }) : (
             <p className={styles.cardEmpty}>Start with a header — Food, Hobbies, Music…</p>
           )}

@@ -227,6 +227,27 @@ export function moveItem(items, index, delta) {
   return normalizeItems([...rows.slice(0, index), ...rows.slice(end, nextEnd), ...block, ...rows.slice(nextEnd)]);
 }
 
+/* Drag and drop: take the row at `from`, with what's nested under it, and put
+   it in the gap before row `gap` (the indexes as they are now; `gap` equal to
+   the row count is the end). It keeps its level where it can — a subheader
+   dragged elsewhere is still a subheader — but can sit at most one level
+   under the row it lands after, so a dragged item that lands right under a
+   header becomes a subheader. Dropping it into itself changes nothing. */
+export function dropItem(items, from, gap) {
+  const rows = normalizeItems(items);
+  if (!rows[from]) return rows;
+  const end = subtreeEnd(rows, from);
+  const at = Math.max(0, Math.min(gap, rows.length));
+  if (at >= from && at <= end) return rows;
+  const block = rows.slice(from, end);
+  const rest = [...rows.slice(0, from), ...rows.slice(end)];
+  const pos = at > from ? at - block.length : at;
+  const prev = rest[pos - 1];
+  const delta = Math.min(block[0].depth, prev ? prev.depth + 1 : 0) - block[0].depth;
+  const moved = block.map((r) => ({ ...r, depth: r.depth + delta }));
+  return normalizeItems([...rest.slice(0, pos), ...moved, ...rest.slice(pos)]);
+}
+
 // --- follow-ups --------------------------------------------------------------
 //
 // A line under Pains can carry a day to check back in — "Knee surgery",
