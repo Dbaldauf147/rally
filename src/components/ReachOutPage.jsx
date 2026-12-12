@@ -1337,9 +1337,15 @@ export function ReachOutPage() {
           : `${plural(-overdue)} to go`;
         const nextText = c._last && cadence ? fmtMDY(addDays(c._last, cadence)) : null;
         return (
-          <div className={styles.overlay} onClick={closeDetails}>
-            <div className={styles.modal} onClick={e => e.stopPropagation()}>
-              <h2 className={styles.modalTitle}>{c.name}</h2>
+          <div className={`${styles.overlay} ${styles.detailsOverlay}`} onClick={closeDetails} data-testid="contact-details-overlay">
+            <div className={`${styles.modal} ${styles.detailsModal}`} role="dialog" aria-modal="true" aria-label={`${c.name} details`} onClick={e => e.stopPropagation()}>
+              {/* Pinned above the scrolling body, so there's always a way out —
+                  on a phone the popup can fill nearly the whole screen. */}
+              <div className={styles.detailsHead}>
+                <h2 className={styles.modalTitle}>{c.name}</h2>
+                <button type="button" className={styles.detailsClose} onClick={closeDetails} aria-label="Close" data-testid="contact-details-close">✕</button>
+              </div>
+              <div className={styles.detailsBody}>
               <dl className={styles.detailList}>
                 {c.category && (<><dt>Category</dt><dd>{c.category}</dd></>)}
                 {(c.note || draft.noteFollowUp) && (
@@ -1440,7 +1446,9 @@ export function ReachOutPage() {
                 })}
               </div>
 
-              <div className={styles.modalActions}>
+              </div>
+
+              <div className={`${styles.modalActions} ${styles.detailsActions}`}>
                 <button className={styles.btn} onClick={() => { const id = c.id; closeDetails(); remove(id); }}>Delete</button>
                 <span style={{ flex: 1 }} />
                 <button className={styles.btn} onClick={closeDetails}>Close</button>

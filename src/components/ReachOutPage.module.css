@@ -164,6 +164,30 @@
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 300; }
 .modal { width: 100%; max-width: 360px; max-height: calc(100vh - 2rem); overflow-y: auto; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 12px 32px rgba(0,0,0,0.2); padding: 1.25rem; }
 .modalTitle { margin: 0 0 0.85rem; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+/* The long-press details popup: header and buttons pinned, the middle
+   scrolls. The overlay keeps clear of the notch and home bar and leaves a
+   strip of backdrop above and below, so a tap outside always closes it. */
+.detailsOverlay {
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 2rem)
+    calc(env(safe-area-inset-right, 0px) + 1rem)
+    calc(env(safe-area-inset-bottom, 0px) + 2rem)
+    calc(env(safe-area-inset-left, 0px) + 1rem);
+}
+.detailsModal {
+  display: flex; flex-direction: column; overflow: hidden; padding: 0;
+  max-height: 100%;
+}
+.detailsHead { display: flex; align-items: center; gap: 0.75rem; padding: 0.9rem 0.9rem 0.7rem 1.25rem; border-bottom: 1px solid var(--color-border); }
+.detailsHead .modalTitle { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.detailsClose {
+  flex: none; width: 2.25rem; height: 2.25rem; display: grid; place-items: center;
+  border: none; border-radius: 999px; background: var(--color-surface-alt); color: var(--color-text);
+  font-size: 1rem; line-height: 1; cursor: pointer;
+}
+.detailsClose:hover { filter: brightness(0.95); }
+.detailsBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0.9rem 1.25rem 0; }
+.detailsActions { margin: 0; padding: 0.7rem 1.25rem; border-top: 1px solid var(--color-border); background: var(--color-surface); }
 .modalText { margin: 0 0 1rem; font-size: 1rem; color: var(--color-text); text-align: center; }
 .modalActions { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.25rem; }
 .modalActions .btn, .modalActions .btnPrimary { padding: 0.6rem 0.9rem; font-size: 0.95rem; }
@@ -327,5 +351,5 @@
 }
 /* The details popup is narrow: the date sits under the note on its own line. */
 .noteStack { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
-.followPickInline { display: flex; align-items: center; gap: 0.5rem; }
-.followPickInline > :last-child { flex: 0 0 10.5rem; }
+.followPickInline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.followPickInline > :last-child { flex: 0 1 10.5rem; min-width: 8.5rem; }
