@@ -489,6 +489,86 @@
   cursor: pointer;
 }
 
+/* The running tally of gifts across every list, above the cards. */
+.tally {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  width: fit-content;
+  margin: 0 auto 1.25rem;
+  padding: 0.55rem 1.2rem 0.55rem 0.9rem;
+  border: 1px solid rgba(230, 184, 76, 0.55);
+  border-radius: 999px;
+  background: rgba(6, 38, 29, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+.tallyNum {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.tallyText {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.tallySub {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: rgba(255, 250, 240, 0.7);
+}
+
+/* A shining gold border on the present (and the opened list) of anyone who
+   has written something down: a highlight running round a gold edge, and a
+   soft glow that breathes. */
+@property --shine-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+.shine::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: 1;
+  padding: 3px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--shine-angle),
+    #b8862b 0deg,
+    var(--gold) 60deg,
+    #fff6d5 95deg,
+    var(--gold) 130deg,
+    #b8862b 200deg,
+    var(--gold) 260deg,
+    #fff6d5 290deg,
+    var(--gold) 320deg,
+    #b8862b 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  animation: shineSpin 3.2s linear infinite;
+}
+.present.shine { animation: shineGlow 2.6s ease-in-out infinite; }
+.opened.shine { animation: unwrap 0.28s ease-out, shineGlow 2.6s ease-in-out 0.28s infinite; }
+.present.shine::before { border-radius: 13px; }
+.opened.shine::before { border-radius: 15px; }
+@keyframes shineSpin {
+  to { --shine-angle: 360deg; }
+}
+@keyframes shineGlow {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(230, 184, 76, 0.35)); }
+  50% { filter: drop-shadow(0 0 14px rgba(255, 214, 120, 0.75)); }
+}
+
 /* Not found / not switched on. */
 .notice {
   max-width: 440px;
@@ -500,7 +580,9 @@
   .snow,
   .snow::after,
   .bulb,
-  .opened { animation: none; }
+  .opened,
+  .shine,
+  .shine::before { animation: none; }
   .present { transition: none; }
   .present:hover,
   .present:focus-visible { transform: none; }

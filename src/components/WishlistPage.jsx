@@ -348,9 +348,21 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
   }
 
   const firstName = (me?.name || '').split(/\s+/)[0];
+  const giftCount = people.reduce((n, p) => n + p.wishes.length, 0);
+  const listsWithGifts = people.filter((p) => p.wishes.length > 0).length;
 
   return (
     <>
+      {people.length > 0 && (
+        <div className={styles.tally} data-testid="wishlist-tally">
+          <span className={styles.tallyNum} data-testid="wishlist-tally-count">{giftCount}</span>
+          <span className={styles.tallyText}>
+            {giftCount === 1 ? 'gift saved' : 'gifts saved'}
+            <span className={styles.tallySub}>on {listsWithGifts} of {people.length} {people.length === 1 ? 'wishlist' : 'wishlists'}</span>
+          </span>
+        </div>
+      )}
+
       {!me ? (
         <section className={styles.card} data-testid="wishlist-who">
           <h2 className={styles.cardTitle}>Who are you?</h2>
@@ -413,16 +425,18 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
           <div className={styles.presents}>
             {others.map((p, i) => {
               const wrap = styles[`wrap${(i % 5) + 1}`];
+              const shine = p.wishes.length > 0 ? styles.shine : '';
               if (!open.has(p.key)) {
                 return (
                   <button
                     key={p.key}
                     type="button"
-                    className={`${styles.present} ${wrap}`}
+                    className={`${styles.present} ${wrap} ${shine}`}
                     onClick={() => toggle(p.key)}
                     aria-expanded="false"
-                    aria-label={`Open ${p.name}’s wishlist`}
+                    aria-label={`Open ${p.name}’s wishlist${p.wishes.length ? ` (${p.wishes.length} ${p.wishes.length === 1 ? 'gift' : 'gifts'})` : ''}`}
                     data-testid={`present-${p.key}`}
+                    data-has-gifts={p.wishes.length > 0 ? 'true' : undefined}
                   >
                     <span className={styles.bow} aria-hidden="true">🎀</span>
                     <span className={styles.tag}>
@@ -433,7 +447,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
                 );
               }
               return (
-                <div key={p.key} className={`${styles.opened} ${wrap}`} data-testid={`opened-${p.key}`}>
+                <div key={p.key} className={`${styles.opened} ${wrap} ${shine}`} data-testid={`opened-${p.key}`}>
                   <div className={styles.openedHead}>
                     <h3 className={styles.openedName}>{p.name}’s wishlist</h3>
                     <button type="button" className={styles.linkBtn} onClick={() => toggle(p.key)} aria-expanded="true" data-testid={`rewrap-${p.key}`}>Wrap it back up</button>
