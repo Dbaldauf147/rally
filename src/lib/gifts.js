@@ -225,8 +225,19 @@ export const giftsBought = (status, keys) => (Array.isArray(keys) ? keys : [])
 
 // The scheduled gift email's settings, on the owner's user doc as `giftEmail`.
 // `frequency` is 'daily' or 'weekly'; a weekly email goes on `sendWeekday`
-// (0 = Sunday). It goes out at 8 AM in `timezone` — see api/gift-digest.js.
-export const GIFT_EMAIL_FREQUENCIES = ['daily', 'weekly'];
+// (0 = Sunday), and `every2weeks` on the same weekday every other week. Each
+// year it starts on `startDate` ('MM-DD'; '' = as soon as names are drawn) and
+// stops once the event has passed. It goes out at 8 AM in `timezone` — see
+// api/gift-digest.js.
+export const GIFT_EMAIL_FREQUENCIES = ['daily', 'weekly', 'every2weeks'];
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** 'MM-DD' when `v` is a real calendar day (Feb 29 allowed), else ''. */
+export function cleanMonthDay(v) {
+  const m = /^(\d{2})-(\d{2})$/.exec(typeof v === 'string' ? v.trim() : '');
+  if (!m) return '';
+  const month = Number(m[1]); const day = Number(m[2]);
+  return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1] ? `${m[1]}-${m[2]}` : '';
+}
 export function cleanGiftEmail(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const day = Number(o.sendWeekday);
@@ -234,6 +245,7 @@ export function cleanGiftEmail(v) {
     enabled: o.enabled === true,
     frequency: GIFT_EMAIL_FREQUENCIES.includes(o.frequency) ? o.frequency : 'weekly',
     sendWeekday: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
+    startDate: cleanMonthDay(o.startDate),
     timezone: typeof o.timezone === 'string' && o.timezone ? o.timezone : 'America/New_York',
     lastSentDate: typeof o.lastSentDate === 'string' ? o.lastSentDate : '',
   };

@@ -20,6 +20,26 @@ describe('giftEmailDue', () => {
     expect(giftEmailDue({ ...cfg, sendWeekday: 0 }, tue830)).toBe(false);
   });
 
+  it('waits for the start date each year', () => {
+    const cfg = { enabled: true, frequency: 'daily', timezone: 'America/New_York' };
+    expect(giftEmailDue({ ...cfg, startDate: '12-08' }, tue830)).toBe(true);
+    expect(giftEmailDue({ ...cfg, startDate: '12-09' }, tue830)).toBe(false);
+    expect(giftEmailDue({ ...cfg, startDate: '11-15' }, tue830)).toBe(true);
+    // The owner's own day counts: 02:00 UTC on Dec 9 is still Dec 8 in New York.
+    const dec9utc = new Date(Date.UTC(2026, 11, 9, 2));
+    expect(giftEmailDue({ ...cfg, startDate: '12-09', timezone: 'America/New_York', lastSentDate: '' }, dec9utc)).toBe(false);
+    expect(giftEmailDue({ ...cfg, startDate: '12-09', timezone: 'Asia/Seoul' }, dec9utc)).toBe(true); // 11 AM Dec 9 there
+  });
+
+  it('sends every other week on the chosen day', () => {
+    const cfg = { enabled: true, frequency: 'every2weeks', sendWeekday: 2, timezone: 'America/New_York' };
+    expect(giftEmailDue(cfg, tue830)).toBe(true); // never sent
+    expect(giftEmailDue({ ...cfg, lastSentDate: '2026-12-01' }, tue830)).toBe(false); // a week ago
+    expect(giftEmailDue({ ...cfg, lastSentDate: '2026-11-24' }, tue830)).toBe(true); // two weeks ago
+    expect(giftEmailDue({ ...cfg, lastSentDate: '2026-11-24', sendWeekday: 3 }, tue830)).toBe(false); // wrong day
+    expect(giftEmailScheduleText({ frequency: 'every2weeks', sendWeekday: 0, startDate: '11-15' })).toBe('every other Sunday from November 15');
+  });
+
   it('never sends when turned off', () => {
     expect(giftEmailDue({ enabled: false, frequency: 'daily' }, tue830)).toBe(false);
     expect(giftEmailDue(undefined, tue830)).toBe(false);

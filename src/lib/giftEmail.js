@@ -33,20 +33,46 @@ function parts(date, tz) {
 /** The owner's local calendar day, as 'YYYY-MM-DD' — what lastSentDate holds. */
 export const giftEmailDateKey = (now, tz) => parts(now, tz).dateKey;
 
-/** Whether the scheduled email should go out on this cron run. */
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const dayNumber = (dateKey) => {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+};
+
+/**
+ * Whether the scheduled email should go out on this cron run. Before the
+ * year's start date it waits; every-2-weeks counts fortnights from the last
+ * send, so it skips the week after one (a missed week just sends next time).
+ */
 export function giftEmailDue(cfg, now = new Date()) {
   const c = cleanGiftEmail(cfg);
   if (!c.enabled) return false;
   const p = parts(now, c.timezone);
-  if (c.frequency === 'weekly' && p.weekday !== c.sendWeekday) return false;
+  if (c.startDate && p.dateKey.slice(5) < c.startDate) return false;
+  if (c.frequency !== 'daily' && p.weekday !== c.sendWeekday) return false;
   if (p.hour < GIFT_EMAIL_HOUR) return false;
-  return c.lastSentDate !== p.dateKey;
+  if (c.lastSentDate === p.dateKey) return false;
+  if (c.frequency === 'every2weeks' && /^\d{4}-\d{2}-\d{2}$/.test(c.lastSentDate)) {
+    const gap = dayNumber(p.dateKey) - dayNumber(c.lastSentDate);
+    if (gap > 0 && gap < 14) return false;
+  }
+  return true;
 }
 
-/** "Every Sunday" / "Every day" — how the page and the email name the schedule. */
+/** "November 15" for a 'MM-DD' start date. */
+export const giftEmailStartText = (startDate) => {
+  const [m, d] = String(startDate || '').split('-').map(Number);
+  return m && d ? `${MONTHS[m - 1]} ${d}` : '';
+};
+
+/** "every Sunday", "every other Sunday from November 15" — how the page and the email name the schedule. */
 export function giftEmailScheduleText(cfg) {
   const c = cleanGiftEmail(cfg);
-  return c.frequency === 'daily' ? 'every day' : `every ${WEEKDAYS[c.sendWeekday]}`;
+  const base = c.frequency === 'daily' ? 'every day'
+    : c.frequency === 'every2weeks' ? `every other ${WEEKDAYS[c.sendWeekday]}`
+      : `every ${WEEKDAYS[c.sendWeekday]}`;
+  return c.startDate ? `${base} from ${giftEmailStartText(c.startDate)}` : base;
 }
 
 const esc = (s) => String(s ?? '')

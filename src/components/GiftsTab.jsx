@@ -8,7 +8,7 @@ import {
   giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey,
   giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, cleanGiftEmail,
 } from '../lib/gifts';
-import { WEEKDAYS, giftEmailScheduleText } from '../lib/giftEmail';
+import { WEEKDAYS, MONTHS, giftEmailScheduleText } from '../lib/giftEmail';
 
 // The owner's own gift list on an event with a Secret Santa (lib/gifts.js),
 // as a table: who they drew in each draw, plus the people they always buy for
@@ -386,7 +386,8 @@ function PersonDetails({ person, friend, ideas, friends, links, onTag, user, onR
   );
 }
 
-// The gift email's schedule: on/off, daily or weekly (and which day), sent at
+// The gift email's schedule: on/off, daily, weekly or every other week (and
+// which day), from a start date each year (or as soon as names are drawn), at
 // 8 AM in the browser's timezone to the account's own address. The cron in
 // api/gift-digest.js reads these off the user doc.
 function GiftEmailSettings({ user, cfg }) {
@@ -442,9 +443,10 @@ function GiftEmailSettings({ user, cfg }) {
             <select data-testid="gift-email-frequency" value={cfg.frequency} onChange={(e) => save({ frequency: e.target.value })} style={input}>
               <option value="daily">Every day</option>
               <option value="weekly">Once a week</option>
+              <option value="every2weeks">Every other week</option>
             </select>
           </label>
-          {cfg.frequency === 'weekly' && (
+          {cfg.frequency !== 'daily' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               On
               <select data-testid="gift-email-weekday" value={cfg.sendWeekday} onChange={(e) => save({ sendWeekday: Number(e.target.value) })} style={input}>
@@ -453,6 +455,7 @@ function GiftEmailSettings({ user, cfg }) {
             </label>
           )}
           <span>at 8:00 AM</span>
+          <StartDatePicker value={cfg.startDate} onChange={(startDate) => save({ startDate })} />
         </div>
       )}
       {cfg.enabled && (
@@ -467,6 +470,32 @@ function GiftEmailSettings({ user, cfg }) {
         {msg && <span role="status" style={{ fontSize: '0.8rem', color: msg.ok ? '#15803D' : '#B91C1C' }}>{msg.text}</span>}
       </div>
     </div>
+  );
+}
+
+// The day each year the gift email starts, as 'MM-DD' ('' = as soon as
+// names are drawn). Picking a month keeps the day, clamped to that month.
+function StartDatePicker({ value, onChange }) {
+  const [m, d] = value ? value.split('-').map(Number) : [0, 0];
+  const daysIn = (month) => new Date(2024, month, 0).getDate(); // 2024: Feb has 29
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexBasis: '100%', flexWrap: 'wrap' }}>
+      Start each year on
+      <select data-testid="gift-email-start-month" value={m || ''} style={input}
+        onChange={(e) => {
+          const month = Number(e.target.value);
+          onChange(month ? `${pad(month)}-${pad(Math.min(d || 1, daysIn(month)))}` : '');
+        }}>
+        <option value="">As soon as names are drawn</option>
+        {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+      </select>
+      {m > 0 && (
+        <select data-testid="gift-email-start-day" value={d} style={input} onChange={(e) => onChange(`${pad(m)}-${pad(Number(e.target.value))}`)}>
+          {Array.from({ length: daysIn(m) }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+        </select>
+      )}
+    </label>
   );
 }
 
