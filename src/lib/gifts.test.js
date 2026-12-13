@@ -155,7 +155,10 @@ describe('gift status', () => {
   });
 
   it('tidies the email settings', () => {
-    expect(cleanGiftEmail(undefined)).toEqual({ enabled: false, frequency: 'weekly', sendWeekday: 0, timezone: 'America/New_York', lastSentDate: '' });
+    expect(cleanGiftEmail(undefined)).toEqual({ enabled: false, frequency: 'weekly', sendWeekday: 0, startDate: '', timezone: 'America/New_York', lastSentDate: '' });
+    expect(cleanGiftEmail({ frequency: 'every2weeks', startDate: '11-15' })).toMatchObject({ frequency: 'every2weeks', startDate: '11-15' });
+    expect(cleanGiftEmail({ startDate: '02-29' }).startDate).toBe('02-29');
+    for (const bad of ['02-30', '13-01', '11-5', 'Nov 15', 1115]) expect(cleanGiftEmail({ startDate: bad }).startDate).toBe('');
     expect(cleanGiftEmail({ enabled: true, frequency: 'daily', sendWeekday: 9, timezone: 'Asia/Seoul' }))
       .toMatchObject({ enabled: true, frequency: 'daily', sendWeekday: 0, timezone: 'Asia/Seoul' });
   });
