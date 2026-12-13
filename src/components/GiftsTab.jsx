@@ -386,7 +386,8 @@ function PersonDetails({ person, friend, ideas, friends, links, onTag, user, onR
   );
 }
 
-// The gift email's schedule: on/off, daily, weekly or every other week (and
+// The gift email's schedule (always shown, so it can be set before it's
+// turned on): on/off, daily, weekly or every other week (and
 // which day), from a start date each year (or as soon as names are drawn), at
 // 8 AM in the browser's timezone to the account's own address. The cron in
 // api/gift-digest.js reads these off the user doc.
@@ -434,35 +435,33 @@ function GiftEmailSettings({ user, cfg }) {
       </p>
       <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem', cursor: 'pointer' }}>
         <input type="checkbox" data-testid="gift-email-enabled" checked={cfg.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
-        <span>Email me my gift list</span>
+        <span>Email me my gift list on a schedule</span>
       </label>
-      {cfg.enabled && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem', alignItems: 'center', marginTop: '0.6rem', fontSize: '0.85rem', color: '#374151' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem', alignItems: 'center', marginTop: '0.6rem', fontSize: '0.85rem', color: '#374151' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          How often
+          <select data-testid="gift-email-frequency" value={cfg.frequency} onChange={(e) => save({ frequency: e.target.value })} style={input}>
+            <option value="daily">Every day</option>
+            <option value="weekly">Once a week</option>
+            <option value="every2weeks">Every other week</option>
+          </select>
+        </label>
+        {cfg.frequency !== 'daily' && (
           <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            How often
-            <select data-testid="gift-email-frequency" value={cfg.frequency} onChange={(e) => save({ frequency: e.target.value })} style={input}>
-              <option value="daily">Every day</option>
-              <option value="weekly">Once a week</option>
-              <option value="every2weeks">Every other week</option>
+            On
+            <select data-testid="gift-email-weekday" value={cfg.sendWeekday} onChange={(e) => save({ sendWeekday: Number(e.target.value) })} style={input}>
+              {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
             </select>
           </label>
-          {cfg.frequency !== 'daily' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              On
-              <select data-testid="gift-email-weekday" value={cfg.sendWeekday} onChange={(e) => save({ sendWeekday: Number(e.target.value) })} style={input}>
-                {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-              </select>
-            </label>
-          )}
-          <span>at 8:00 AM</span>
-          <StartDatePicker value={cfg.startDate} onChange={(startDate) => save({ startDate })} />
-        </div>
-      )}
-      {cfg.enabled && (
-        <div data-testid="gift-email-summary" style={{ marginTop: '0.45rem', fontSize: '0.78rem', color: '#6B7280' }}>
-          Sends {giftEmailScheduleText(cfg)} at 8 AM ({cfg.timezone.replace(/_/g, ' ')}).
-        </div>
-      )}
+        )}
+        <span>at 8:00 AM</span>
+        <StartDatePicker value={cfg.startDate} onChange={(startDate) => save({ startDate })} />
+      </div>
+      <div data-testid="gift-email-summary" style={{ marginTop: '0.45rem', fontSize: '0.78rem', color: cfg.enabled ? '#6B7280' : '#B45309' }}>
+        {cfg.enabled
+          ? `Sends ${giftEmailScheduleText(cfg)} at 8 AM (${cfg.timezone.replace(/_/g, ' ')}).`
+          : `Off. Tick the box above to get it ${giftEmailScheduleText(cfg)} at 8 AM.`}
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.7rem' }}>
         <button type="button" data-testid="gift-email-send" style={{ ...btn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={sendNow}>
           {busy ? 'Sending…' : 'Send one to me now'}
