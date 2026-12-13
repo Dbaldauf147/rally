@@ -17,20 +17,43 @@ import { APP_URL } from './pollSeriesEmail.js';
 export const MAX_WISHES = 30;
 export const MAX_WISH_TEXT = 140;
 const MAX_LINK = 500;
+// How long a pasted address may be before it is tidied. Shop links copied out
+// of a search page run to many hundreds of characters of tracking.
+const MAX_RAW_LINK = 4000;
 
 const clip = (s, n) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, n);
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 
+// Query parameters that only say how somebody got to a page.
+const TRACKING_PARAM = /^(utm_.*|ref|ref_|tag|dib|dib_tag|qid|sr|sp_csd|psc|pd_rd_.*|pf_rd_.*|content-id|crid|sprefix|keywords|gclid|fbclid|msclkid|mc_[a-z]+|igshid|_ga|spm|srsltid)$/i;
+
+/** An Amazon product page, as its short address — or null when it isn't one. */
+function amazonProduct(u) {
+  if (!/(^|\.)amazon\.[a-z.]+$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN)\/([A-Z0-9]{10})(?:[/?]|$)/i);
+  return m ? `${u.protocol}//${u.hostname}/dp/${m[1].toUpperCase()}` : null;
+}
+
 /** A link somebody typed, as an http(s) URL — or '' when it isn't one. */
 export function cleanLink(raw) {
   let s = String(raw ?? '').trim();
-  if (!s || /\s/.test(s) || s.length > MAX_LINK) return '';
+  if (!s || /\s/.test(s) || s.length > MAX_RAW_LINK) return '';
   if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
   try {
     const u = new URL(s);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
     if (!u.hostname.includes('.')) return '';
-    return u.href;
+    const amazon = amazonProduct(u);
+    if (amazon) return amazon;
+    if (u.href.length <= MAX_LINK) return u.href;
+    // Too long to keep as it is: shed the tracking, then the whole query.
+    for (const key of [...u.searchParams.keys()]) {
+      if (TRACKING_PARAM.test(key)) u.searchParams.delete(key);
+    }
+    u.hash = '';
+    if (u.href.length <= MAX_LINK) return u.href;
+    u.search = '';
+    return u.href.length <= MAX_LINK ? u.href : '';
   } catch {
     return '';
   }

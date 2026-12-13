@@ -7,8 +7,23 @@ describe('cleanLink', () => {
     expect(cleanLink(' amazon.com/dp/123 ')).toBe('https://amazon.com/dp/123');
   });
 
+  it('turns an Amazon product link, however long, into its short address', () => {
+    const long = 'https://www.amazon.com/AsperX-20000mAh-Aluminum-Charging-TSA-Approved/dp/B0H29RBLHH/ref=sr_1_1_sspa?dib=eyJ2IjoiMSJ9.'
+      + 'x'.repeat(400) + '&dib_tag=se&keywords=power%2Bbank%2Bfor%2Blaptop&qid=1797121851&sr=8-1-spons&sp_csd=d2lkZ2V0TmFtZT1zcF9hdGY&th=1';
+    expect(long.length).toBeGreaterThan(500);
+    expect(cleanLink(long)).toBe('https://www.amazon.com/dp/B0H29RBLHH');
+    expect(cleanLink('amazon.co.uk/gp/product/b00abc1234?psc=1')).toBe('https://amazon.co.uk/dp/B00ABC1234');
+    expect(cleanLink('https://www.amazon.com/s?k=socks')).toBe('https://www.amazon.com/s?k=socks');
+  });
+
+  it('sheds tracking from a long link rather than refusing it', () => {
+    const base = 'https://shop.example.com/item/42?color=red';
+    expect(cleanLink(`${base}&utm_source=${'x'.repeat(600)}`)).toBe(base);
+    expect(cleanLink(`${base}&blob=${'x'.repeat(600)}`)).toBe('https://shop.example.com/item/42');
+  });
+
   it('drops anything that is not a web address', () => {
-    for (const bad of ['', 'javascript:alert(1)', 'data:text/html,hi', 'mailto:a@b.com', 'a nice scarf', 'scarf', 'x'.repeat(600)]) {
+    for (const bad of ['', 'javascript:alert(1)', 'data:text/html,hi', 'mailto:a@b.com', 'a nice scarf', 'scarf', 'x'.repeat(600), `https://example.com/${'a'.repeat(600)}`]) {
       expect(cleanLink(bad), bad).toBe('');
     }
   });
