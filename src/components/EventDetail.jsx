@@ -136,7 +136,7 @@ export function EventDetail() {
   const [showReminders, setShowReminders] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     const t = searchParams.get('tab');
-    return ['details', 'itinerary', 'day', 'boat', 'notes', 'chat', 'santa', 'gifts', 'wishlists'].includes(t) ? t : null;
+    return ['details', 'itinerary', 'day', 'boat', 'notes', 'chat', 'secretsanta', 'santa', 'gifts', 'wishlists'].includes(t) ? t : null;
   });
   const initialTabPickedRef = useRef(false);
   const [result, setResult] = useState(null);
@@ -409,7 +409,9 @@ export function EventDetail() {
     if (event && activeTab === 'itinerary' && !showsTripPlanning(event)) setActiveTab('details');
     // Likewise ?tab=wishlists on an event with no Secret Santa.
     if (event && activeTab === 'wishlists' && (!secretSantaEnabled(event) || event.cancelled)) setActiveTab('details');
-  }, [event, activeTab]);
+    // And ?tab=secretsanta for anyone but the organizer, or once it's off.
+    if (event && activeTab === 'secretsanta' && !(event.members?.[user?.uid]?.role === 'owner' && secretSantaEnabled(event) && !event.cancelled)) setActiveTab('details');
+  }, [event, activeTab, user?.uid]);
 
   // Chat and Expenses are optional tabs (lib/eventTabs.js). On an event where
   // they were never switched on or off, they show only if there's something in
@@ -2184,7 +2186,10 @@ export function EventDetail() {
     { key: 'details', label: 'People & Poll' },
     // The draws are on the organizer's own account: the tab is theirs, and the
     // app's admin can open it to look.
-    ...((isOwner || isAppOwner) && secretSantaEnabled(event) ? [{ key: 'santa', label: '🎅 Secret Santa' }] : []),
+    // The draws themselves — who's in, drawing, emailing — on a tab of their
+    // own so People & Poll stays about the guest list.
+    ...(isOwner && secretSantaEnabled(event) && !event.cancelled ? [{ key: 'secretsanta', label: '🎅 Secret Santa' }] : []),
+    ...((isOwner || isAppOwner) && secretSantaEnabled(event) ? [{ key: 'santa', label: '📜 Santa History' }] : []),
     // The app owner's own gift list. It names who they drew, so nobody else
     // gets the tab — not guests, not another organizer.
     ...(isAppOwner && secretSantaEnabled(event) ? [{ key: 'gifts', label: `🎁 ${(user?.displayName || '').trim().split(/\s+/)[0] || 'My'}${(user?.displayName || '').trim() ? '’s' : ''} Gifts` }] : []),
@@ -3087,18 +3092,6 @@ export function EventDetail() {
                 Set up Secret Santa
               </button>
             </div>
-          )}
-
-          {isOwner && secretSantaEnabled(event) && !event.cancelled && (
-            <SecretSantaPanels
-              event={event}
-              eventId={eventId}
-              user={user}
-              friends={friends}
-              onOpenHistory={() => setActiveTab('santa')}
-              year={event.occurrenceYear ?? date.getFullYear()}
-              date={event.dateTBD ? null : date}
-            />
           )}
 
           <div className={styles.membersSection}>
@@ -4910,6 +4903,20 @@ export function EventDetail() {
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {activeTab === 'secretsanta' && isOwner && secretSantaEnabled(event) && !event.cancelled && (
+        <div className={styles.content}>
+          <SecretSantaPanels
+            event={event}
+            eventId={eventId}
+            user={user}
+            friends={friends}
+            onOpenHistory={() => setActiveTab('santa')}
+            year={event.occurrenceYear ?? date.getFullYear()}
+            date={event.dateTBD ? null : date}
+          />
         </div>
       )}
 
