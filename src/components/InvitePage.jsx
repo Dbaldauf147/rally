@@ -41,6 +41,14 @@ export function InvitePage() {
     return () => clearTimeout(timeout);
   }, [token]);
 
+  // Someone who isn't signed in has no use for a sign-up wall: send them to the
+  // event's poll, where they pick their own name off the guest list and vote or
+  // RSVP. The itinerary link still lands here — that view lives on the event page.
+  useEffect(() => {
+    if (user || !event || tab === 'itinerary') return;
+    navigate(`/poll/${event.id}?name=Friend`, { replace: true });
+  }, [user, event, tab, navigate]);
+
   async function handleJoin() {
     if (!user || !event) return;
     setJoining(true);
@@ -76,7 +84,7 @@ export function InvitePage() {
     setTimeout(() => navigate(`/event/${event.id}${tabSuffix}`), 1000);
   }
 
-  if (loading) return <div className={styles.page}><p className={styles.loading}>Loading invite...</p></div>;
+  if (loading || (!user && event && tab !== 'itinerary')) return <div className={styles.page}><p className={styles.loading}>Loading invite...</p></div>;
   if (needsAuth || (!event && !user)) return (
     <div className={styles.page}>
       <div className={styles.card}>
