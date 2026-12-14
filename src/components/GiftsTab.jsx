@@ -9,6 +9,7 @@ import {
   giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, cleanGiftEmail,
 } from '../lib/gifts';
 import { WEEKDAYS, MONTHS, giftEmailScheduleText } from '../lib/giftEmail';
+import { FriendsPage } from './FriendsPage';
 
 // The owner's own gift list on an event with a Secret Santa (lib/gifts.js),
 // as a table: who they drew in each draw, plus the people they always buy for
@@ -204,6 +205,7 @@ function DrawPick({ draw, eventId, year, me, current, rowProps, onPick }) {
 // and — opened by tapping the name — their gift ideas from Friends.
 function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, user, onRemove, status, onSave }) {
   const [open, setOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const entry = status[rowKey] || { got: false, gift: '' };
   // What's being typed; null when not editing, so the box shows the saved
   // note (and follows it when it changes on another device).
@@ -242,20 +244,32 @@ function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, 
         </td>
         <td style={td}>
           {person ? (
-            <button
-              type="button"
-              onClick={() => setOpen((o) => !o)}
-              aria-expanded={open}
-              style={{ padding: 0, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', width: '100%' }}
-            >
-              <span data-testid="gift-name" style={{ fontSize: '0.92rem', fontWeight: 700, color: entry.got ? '#6B7280' : '#1F2937', textDecoration: entry.got ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>
+            <>
+              {/* The name opens the contact's pop-up (as on Friends); with no
+                  contact to open it unfolds the row, where it can be tagged. */}
+              <button
+                type="button"
+                data-testid="gift-name"
+                onClick={() => (friend ? setContactOpen(true) : setOpen((o) => !o))}
+                title={friend ? `Open ${shownName}’s contact` : undefined}
+                style={{ ...plainBtn, fontSize: '0.92rem', fontWeight: 700, color: entry.got ? '#6B7280' : '#1F2937', textDecoration: entry.got ? 'line-through' : 'none', overflowWrap: 'anywhere' }}
+              >
                 {shownName}
-              </span>
+              </button>
               <span style={{ display: 'block', fontSize: '0.7rem', color: '#991B1B', fontWeight: 600, marginTop: '1px' }}>{label}</span>
-              <span style={{ display: 'block', fontSize: '0.72rem', color: friend ? '#6B7280' : '#B45309', marginTop: '1px' }}>
+              <button
+                type="button"
+                data-testid="gift-toggle"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                style={{ ...plainBtn, display: 'block', fontSize: '0.72rem', color: friend ? '#6B7280' : '#B45309', marginTop: '1px' }}
+              >
                 {open ? '▾' : '▸'} {!friend ? 'Not on Friends' : ideas.length ? `${ideas.length} idea${ideas.length === 1 ? '' : 's'}` : 'No ideas yet'}
-              </span>
-            </button>
+              </button>
+              {contactOpen && friend && (
+                <FriendsPage key={friend.id} embed={{ friendId: friend.id, onClose: () => setContactOpen(false) }} />
+              )}
+            </>
           ) : (
             <>
               <span style={{ fontSize: '0.85rem', color: '#9CA3AF' }}>{empty}</span>
@@ -502,5 +516,6 @@ const hint = { margin: '0 0 0.9rem', fontSize: '0.82rem', color: '#6B7280', line
 const th = { textAlign: 'left', padding: '0.5rem 0.6rem', background: '#FEF2F2', color: '#991B1B', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #FECACA' };
 const td = { padding: '0.55rem 0.6rem', borderBottom: '1px solid #F3F4F6', verticalAlign: 'top' };
 const link = { padding: 0, border: 'none', background: 'none', fontFamily: 'inherit', fontSize: '0.8rem', fontWeight: 600, color: '#B91C1C', cursor: 'pointer', textDecoration: 'underline' };
+const plainBtn = { padding: 0, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' };
 const input = { minWidth: 0, padding: '0.35rem 0.55rem', border: '1px solid #E5E7EB', borderRadius: '8px', background: '#fff', fontFamily: 'inherit', fontSize: '0.85rem' };
 const btn = { padding: '0.35rem 0.8rem', border: '1px solid #B91C1C', borderRadius: '999px', background: '#fff', color: '#B91C1C', fontFamily: 'inherit', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' };
