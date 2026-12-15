@@ -224,12 +224,16 @@ export const giftsBought = (status, keys) => (Array.isArray(keys) ? keys : [])
   .filter((k) => status?.[k]?.got === true).length;
 
 // The scheduled gift email's settings, on the owner's user doc as `giftEmail`.
-// `frequency` is 'daily' or 'weekly'; a weekly email goes on `sendWeekday`
-// (0 = Sunday), and `every2weeks` on the same weekday every other week. Each
-// year it starts on `startDate` ('MM-DD'; '' = as soon as names are drawn) and
-// stops once the event has passed. It goes out at 8 AM in `timezone` — see
-// api/gift-digest.js.
-export const GIFT_EMAIL_FREQUENCIES = ['daily', 'weekly', 'every2weeks'];
+// `frequency` is 'daily', 'weekly', 'twiceweekly' or 'every2weeks'; a weekly
+// email goes on `sendWeekday` (0 = Sunday), a twice-weekly one on
+// `sendWeekday` and `sendWeekday2`, and `every2weeks` on `sendWeekday` every
+// other week. Each year it starts on `startDate` ('MM-DD'; '' = as soon as
+// names are drawn) and stops once the event has passed. `phases` change the
+// schedule part way through the season, the same dates every year: from each
+// phase's `from` ('MM-DD') its own frequency and days apply, until the next
+// phase. It goes out at 8 AM in `timezone` — see api/gift-digest.js.
+export const GIFT_EMAIL_FREQUENCIES = ['daily', 'weekly', 'twiceweekly', 'every2weeks'];
+export const GIFT_EMAIL_MAX_PHASES = 4;
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 /** 'MM-DD' when `v` is a real calendar day (Feb 29 allowed), else ''. */
 export function cleanMonthDay(v) {
@@ -238,14 +242,35 @@ export function cleanMonthDay(v) {
   const month = Number(m[1]); const day = Number(m[2]);
   return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1] ? `${m[1]}-${m[2]}` : '';
 }
+const weekdayOr = (v, fallback) => {
+  const n = Number(v);
+  return v !== '' && v != null && Number.isInteger(n) && n >= 0 && n <= 6 ? n : fallback;
+};
+/** How often and on which days: the part of the settings a phase can change. */
+export function cleanGiftEmailRule(v) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const sendWeekday = weekdayOr(o.sendWeekday, 0);
+  let sendWeekday2 = weekdayOr(o.sendWeekday2, (sendWeekday + 3) % 7);
+  if (sendWeekday2 === sendWeekday) sendWeekday2 = (sendWeekday + 3) % 7;
+  return {
+    frequency: GIFT_EMAIL_FREQUENCIES.includes(o.frequency) ? o.frequency : 'weekly',
+    sendWeekday,
+    sendWeekday2,
+  };
+}
 export function cleanGiftEmail(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-  const day = Number(o.sendWeekday);
+  const seen = new Set();
+  const phases = (Array.isArray(o.phases) ? o.phases : [])
+    .map((p) => ({ from: cleanMonthDay(p?.from), ...cleanGiftEmailRule(p) }))
+    .filter((p) => p.from && !seen.has(p.from) && seen.add(p.from))
+    .sort((a, b) => (a.from < b.from ? -1 : 1))
+    .slice(0, GIFT_EMAIL_MAX_PHASES);
   return {
     enabled: o.enabled === true,
-    frequency: GIFT_EMAIL_FREQUENCIES.includes(o.frequency) ? o.frequency : 'weekly',
-    sendWeekday: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
+    ...cleanGiftEmailRule(o),
     startDate: cleanMonthDay(o.startDate),
+    phases,
     timezone: typeof o.timezone === 'string' && o.timezone ? o.timezone : 'America/New_York',
     lastSentDate: typeof o.lastSentDate === 'string' ? o.lastSentDate : '',
   };

@@ -6,7 +6,7 @@ import { API_BASE } from '../native';
 import { useSecretSantaHistory } from '../hooks/useSecretSantaHistory';
 import {
   giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey,
-  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, cleanGiftEmail,
+  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, cleanGiftEmail, GIFT_EMAIL_MAX_PHASES,
 } from '../lib/gifts';
 import { WEEKDAYS, MONTHS, giftEmailScheduleText } from '../lib/giftEmail';
 import { FriendsPage } from './FriendsPage';
@@ -401,8 +401,9 @@ function PersonDetails({ person, friend, ideas, friends, links, onTag, user, onR
 }
 
 // The gift email's schedule (always shown, so it can be set before it's
-// turned on): on/off, daily, weekly or every other week (and
-// which day), from a start date each year (or as soon as names are drawn), at
+// turned on): on/off, daily, weekly, twice a week or every other week (and
+// which days), from a start date each year (or as soon as names are drawn),
+// changing on later dates if phases are added (same dates every year), at
 // 8 AM in the browser's timezone to the account's own address. The cron in
 // api/gift-digest.js reads these off the user doc.
 function GiftEmailSettings({ user, cfg }) {
@@ -418,6 +419,32 @@ function GiftEmailSettings({ user, cfg }) {
     } catch (err) {
       setMsg({ ok: false, text: `Couldn’t save: ${err.message || err}` });
     }
+  }
+
+  // The whole list is written each time (a merge replaces an array), tidied
+  // and in date order, so two phases on one day collapse to the later edit.
+  function savePhases(phases) {
+    const latestFirst = [...phases].reverse();
+    const unique = latestFirst.filter((p, i) => latestFirst.findIndex((q) => q.from === p.from) === i).reverse();
+    return save({ phases: cleanGiftEmail({ phases: unique }).phases });
+  }
+
+  // A new phase starts a month after the last change (or the start date, or
+  // December 1), twice a week on the days already chosen.
+  function addPhase() {
+    const last = cfg.phases[cfg.phases.length - 1]?.from || cfg.startDate;
+    let from = '12-01';
+    if (last) {
+      const [m, d] = last.split('-').map(Number);
+      if (m < 12) from = `${String(m + 1).padStart(2, '0')}-${String(Math.min(d, new Date(2024, m + 1, 0).getDate())).padStart(2, '0')}`;
+      else from = d < 31 ? `12-${String(d + 1).padStart(2, '0')}` : '';
+    }
+    if (!from || cfg.phases.some((p) => p.from === from)) {
+      setMsg({ ok: false, text: 'No later date left this year — change an existing one instead.' });
+      return;
+    }
+    const prev = cfg.phases[cfg.phases.length - 1] || cfg;
+    savePhases([...cfg.phases, { from, frequency: 'twiceweekly', sendWeekday: prev.sendWeekday, sendWeekday2: prev.sendWeekday2 }]);
   }
 
   async function sendNow() {
@@ -452,25 +479,27 @@ function GiftEmailSettings({ user, cfg }) {
         <span>Email me my gift list on a schedule</span>
       </label>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem', alignItems: 'center', marginTop: '0.6rem', fontSize: '0.85rem', color: '#374151' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          How often
-          <select data-testid="gift-email-frequency" value={cfg.frequency} onChange={(e) => save({ frequency: e.target.value })} style={input}>
-            <option value="daily">Every day</option>
-            <option value="weekly">Once a week</option>
-            <option value="every2weeks">Every other week</option>
-          </select>
-        </label>
-        {cfg.frequency !== 'daily' && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            On
-            <select data-testid="gift-email-weekday" value={cfg.sendWeekday} onChange={(e) => save({ sendWeekday: Number(e.target.value) })} style={input}>
-              {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-            </select>
-          </label>
-        )}
+        <RuleFields rule={cfg} testid="gift-email" onChange={save} />
         <span>at 8:00 AM</span>
-        <StartDatePicker value={cfg.startDate} onChange={(startDate) => save({ startDate })} />
+        <MonthDayPicker label="Start each year on" emptyLabel="As soon as names are drawn" testid="gift-email-start"
+          value={cfg.startDate} onChange={(startDate) => save({ startDate })} />
       </div>
+      {cfg.phases.map((p, i) => (
+        <div key={p.from} data-testid={`gift-email-phase-${i}`}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1rem', alignItems: 'center', marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px dashed #FECACA', fontSize: '0.85rem', color: '#374151' }}>
+          <MonthDayPicker label="Then from" testid={`gift-email-phase-${i}-from`} value={p.from}
+            onChange={(from) => savePhases(cfg.phases.map((q, j) => (j === i ? { ...q, from } : q)))} />
+          <RuleFields rule={p} testid={`gift-email-phase-${i}`}
+            onChange={(patch) => savePhases(cfg.phases.map((q, j) => (j === i ? { ...q, ...patch } : q)))} />
+          <button type="button" data-testid={`gift-email-phase-${i}-remove`} style={link}
+            onClick={() => savePhases(cfg.phases.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      {cfg.phases.length < GIFT_EMAIL_MAX_PHASES && (
+        <button type="button" data-testid="gift-email-add-phase" style={{ ...link, marginTop: '0.6rem' }} onClick={addPhase}>
+          + Change how often from a later date
+        </button>
+      )}
       <div data-testid="gift-email-summary" style={{ marginTop: '0.45rem', fontSize: '0.78rem', color: cfg.enabled ? '#6B7280' : '#B45309' }}>
         {cfg.enabled
           ? `Sends ${giftEmailScheduleText(cfg)} at 8 AM (${cfg.timezone.replace(/_/g, ' ')}).`
@@ -486,25 +515,60 @@ function GiftEmailSettings({ user, cfg }) {
   );
 }
 
-// The day each year the gift email starts, as 'MM-DD' ('' = as soon as
-// names are drawn). Picking a month keeps the day, clamped to that month.
-function StartDatePicker({ value, onChange }) {
+// How often the email goes and on which days — the base schedule or a phase.
+// Twice a week asks for a second day.
+function RuleFields({ rule, testid, onChange }) {
+  return (
+    <>
+      <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        How often
+        <select data-testid={`${testid}-frequency`} value={rule.frequency} onChange={(e) => onChange({ frequency: e.target.value })} style={input}>
+          <option value="daily">Every day</option>
+          <option value="weekly">Once a week</option>
+          <option value="twiceweekly">Twice a week</option>
+          <option value="every2weeks">Every other week</option>
+        </select>
+      </label>
+      {rule.frequency !== 'daily' && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          On
+          <select data-testid={`${testid}-weekday`} value={rule.sendWeekday} onChange={(e) => onChange({ sendWeekday: Number(e.target.value) })} style={input}>
+            {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+          {rule.frequency === 'twiceweekly' && (
+            <>
+              and
+              <select data-testid={`${testid}-weekday2`} value={rule.sendWeekday2} onChange={(e) => onChange({ sendWeekday2: Number(e.target.value) })} style={input}>
+                {WEEKDAYS.map((d, i) => (i === rule.sendWeekday ? null : <option key={d} value={i}>{d}</option>))}
+              </select>
+            </>
+          )}
+        </label>
+      )}
+    </>
+  );
+}
+
+// A day of the year as 'MM-DD'. With `emptyLabel`, '' is allowed (the start
+// date's "as soon as names are drawn"). Picking a month keeps the day,
+// clamped to that month.
+function MonthDayPicker({ label, emptyLabel, testid, value, onChange }) {
   const [m, d] = value ? value.split('-').map(Number) : [0, 0];
   const daysIn = (month) => new Date(2024, month, 0).getDate(); // 2024: Feb has 29
   const pad = (n) => String(n).padStart(2, '0');
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexBasis: '100%', flexWrap: 'wrap' }}>
-      Start each year on
-      <select data-testid="gift-email-start-month" value={m || ''} style={input}
+    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexBasis: emptyLabel ? '100%' : 'auto', flexWrap: 'wrap' }}>
+      {label}
+      <select data-testid={`${testid}-month`} value={m || ''} style={input}
         onChange={(e) => {
           const month = Number(e.target.value);
           onChange(month ? `${pad(month)}-${pad(Math.min(d || 1, daysIn(month)))}` : '');
         }}>
-        <option value="">As soon as names are drawn</option>
+        {emptyLabel && <option value="">{emptyLabel}</option>}
         {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
       </select>
       {m > 0 && (
-        <select data-testid="gift-email-start-day" value={d} style={input} onChange={(e) => onChange(`${pad(m)}-${pad(Number(e.target.value))}`)}>
+        <select data-testid={`${testid}-day`} value={d} style={input} onChange={(e) => onChange(`${pad(m)}-${pad(Number(e.target.value))}`)}>
           {Array.from({ length: daysIn(m) }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
         </select>
       )}
