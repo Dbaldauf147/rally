@@ -4,7 +4,7 @@
 //
 // Pure, so the page, the endpoint and the tests agree on what it says and on
 // when it is due.
-import { cleanGiftEmail, linkify } from './gifts.js';
+import { cleanGiftEmail, cleanGiftEmailRule, linkify } from './gifts.js';
 
 // 8 AM in the owner's timezone. Vercel runs this cron at fixed UTC hours, so
 // vercel.json fires it at 12:00 and 13:00 UTC (8 AM Eastern in summer and in
@@ -40,20 +40,35 @@ const dayNumber = (dateKey) => {
   return Math.round(Date.UTC(y, m - 1, d) / 86400000);
 };
 
+/** The rule (frequency and days) in force on 'MM-DD' `monthDay`: the latest phase that has begun, else the base one. */
+export function giftEmailRuleOn(cfg, monthDay) {
+  const c = cleanGiftEmail(cfg);
+  let rule = { frequency: c.frequency, sendWeekday: c.sendWeekday, sendWeekday2: c.sendWeekday2 };
+  for (const p of c.phases) if (p.from <= monthDay) rule = p;
+  return rule;
+}
+
+const sendsOn = (rule, weekday) => rule.frequency === 'daily'
+  || weekday === rule.sendWeekday
+  || (rule.frequency === 'twiceweekly' && weekday === rule.sendWeekday2);
+
 /**
  * Whether the scheduled email should go out on this cron run. Before the
- * year's start date it waits; every-2-weeks counts fortnights from the last
- * send, so it skips the week after one (a missed week just sends next time).
+ * year's start date it waits; then the rule for the day (see phases) picks
+ * the days. Every-2-weeks counts fortnights from the last send, so it skips
+ * the week after one (a missed week just sends next time).
  */
 export function giftEmailDue(cfg, now = new Date()) {
   const c = cleanGiftEmail(cfg);
   if (!c.enabled) return false;
   const p = parts(now, c.timezone);
-  if (c.startDate && p.dateKey.slice(5) < c.startDate) return false;
-  if (c.frequency !== 'daily' && p.weekday !== c.sendWeekday) return false;
+  const monthDay = p.dateKey.slice(5);
+  if (c.startDate && monthDay < c.startDate) return false;
+  const rule = giftEmailRuleOn(c, monthDay);
+  if (!sendsOn(rule, p.weekday)) return false;
   if (p.hour < GIFT_EMAIL_HOUR) return false;
   if (c.lastSentDate === p.dateKey) return false;
-  if (c.frequency === 'every2weeks' && /^\d{4}-\d{2}-\d{2}$/.test(c.lastSentDate)) {
+  if (rule.frequency === 'every2weeks' && /^\d{4}-\d{2}-\d{2}$/.test(c.lastSentDate)) {
     const gap = dayNumber(p.dateKey) - dayNumber(c.lastSentDate);
     if (gap > 0 && gap < 14) return false;
   }
@@ -66,13 +81,28 @@ export const giftEmailStartText = (startDate) => {
   return m && d ? `${MONTHS[m - 1]} ${d}` : '';
 };
 
-/** "every Sunday", "every other Sunday from November 15" — how the page and the email name the schedule. */
+/** "every Sunday", "every Sunday and Wednesday", "every day" — one rule. */
+export function giftEmailRuleText(rule) {
+  const r = cleanGiftEmailRule(rule);
+  if (r.frequency === 'daily') return 'every day';
+  if (r.frequency === 'every2weeks') return `every other ${WEEKDAYS[r.sendWeekday]}`;
+  if (r.frequency === 'twiceweekly') {
+    const [a, b] = [r.sendWeekday, r.sendWeekday2].sort((x, y) => x - y);
+    return `every ${WEEKDAYS[a]} and ${WEEKDAYS[b]}`;
+  }
+  return `every ${WEEKDAYS[r.sendWeekday]}`;
+}
+
+/**
+ * "every Sunday", "every other Sunday from November 15", "every Sunday from
+ * November 1, then every Sunday and Wednesday from December 1" — how the
+ * page and the email name the schedule.
+ */
 export function giftEmailScheduleText(cfg) {
   const c = cleanGiftEmail(cfg);
-  const base = c.frequency === 'daily' ? 'every day'
-    : c.frequency === 'every2weeks' ? `every other ${WEEKDAYS[c.sendWeekday]}`
-      : `every ${WEEKDAYS[c.sendWeekday]}`;
-  return c.startDate ? `${base} from ${giftEmailStartText(c.startDate)}` : base;
+  const base = giftEmailRuleText(c);
+  const first = c.startDate ? `${base} from ${giftEmailStartText(c.startDate)}` : base;
+  return [first, ...c.phases.map((p) => `${giftEmailRuleText(p)} from ${giftEmailStartText(p.from)}`)].join(', then ');
 }
 
 const esc = (s) => String(s ?? '')

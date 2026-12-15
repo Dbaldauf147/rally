@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildGiftEmail, giftEmailDue, giftEmailDateKey, giftEmailScheduleText } from './giftEmail';
+import { buildGiftEmail, giftEmailDue, giftEmailDateKey, giftEmailScheduleText, giftEmailRuleOn } from './giftEmail';
 
 // 2026-12-08 is a Tuesday. 13:30 UTC is 8:30 AM Eastern.
 const tue830 = new Date(Date.UTC(2026, 11, 8, 13, 30));
@@ -38,6 +38,33 @@ describe('giftEmailDue', () => {
     expect(giftEmailDue({ ...cfg, lastSentDate: '2026-11-24' }, tue830)).toBe(true); // two weeks ago
     expect(giftEmailDue({ ...cfg, lastSentDate: '2026-11-24', sendWeekday: 3 }, tue830)).toBe(false); // wrong day
     expect(giftEmailScheduleText({ frequency: 'every2weeks', sendWeekday: 0, startDate: '11-15' })).toBe('every other Sunday from November 15');
+  });
+
+  it('sends twice a week on both chosen days', () => {
+    const cfg = { enabled: true, frequency: 'twiceweekly', sendWeekday: 5, sendWeekday2: 2, timezone: 'America/New_York' };
+    expect(giftEmailDue(cfg, tue830)).toBe(true);
+    expect(giftEmailDue({ ...cfg, sendWeekday2: 3 }, tue830)).toBe(false);
+    expect(giftEmailDue({ ...cfg, sendWeekday: 2, sendWeekday2: 4 }, tue830)).toBe(true);
+    expect(giftEmailScheduleText(cfg)).toBe('every Tuesday and Friday');
+  });
+
+  it('switches schedule on the phase dates, the same every year', () => {
+    // Weekly on Sunday from Nov 1, then Tuesday and Friday from Dec 1.
+    const cfg = {
+      enabled: true, frequency: 'weekly', sendWeekday: 0, startDate: '11-01', timezone: 'America/New_York',
+      phases: [{ from: '12-01', frequency: 'twiceweekly', sendWeekday: 2, sendWeekday2: 5 }],
+    };
+    expect(giftEmailDue(cfg, tue830)).toBe(true); // Tue Dec 8: in the twice-a-week phase
+    expect(giftEmailDue({ ...cfg, phases: [{ ...cfg.phases[0], from: '12-09' }] }, tue830)).toBe(false); // still weekly on Sunday
+    const tueNov10 = new Date(Date.UTC(2026, 10, 10, 14, 30)); // 9:30 AM Eastern
+    expect(giftEmailDue(cfg, tueNov10)).toBe(false);
+    const sunNov8 = new Date(Date.UTC(2026, 10, 8, 14, 30));
+    expect(giftEmailDue(cfg, sunNov8)).toBe(true);
+    // Next year, same dates: Fri Dec 3 2027 is in the phase.
+    expect(giftEmailDue(cfg, new Date(Date.UTC(2027, 11, 3, 14, 30)))).toBe(true);
+    expect(giftEmailRuleOn(cfg, '11-30').frequency).toBe('weekly');
+    expect(giftEmailRuleOn(cfg, '12-01').frequency).toBe('twiceweekly');
+    expect(giftEmailScheduleText(cfg)).toBe('every Sunday from November 1, then every Tuesday and Friday from December 1');
   });
 
   it('never sends when turned off', () => {

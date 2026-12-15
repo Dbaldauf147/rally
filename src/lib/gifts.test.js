@@ -155,11 +155,22 @@ describe('gift status', () => {
   });
 
   it('tidies the email settings', () => {
-    expect(cleanGiftEmail(undefined)).toEqual({ enabled: false, frequency: 'weekly', sendWeekday: 0, startDate: '', timezone: 'America/New_York', lastSentDate: '' });
+    expect(cleanGiftEmail(undefined)).toEqual({ enabled: false, frequency: 'weekly', sendWeekday: 0, sendWeekday2: 3, startDate: '', phases: [], timezone: 'America/New_York', lastSentDate: '' });
     expect(cleanGiftEmail({ frequency: 'every2weeks', startDate: '11-15' })).toMatchObject({ frequency: 'every2weeks', startDate: '11-15' });
     expect(cleanGiftEmail({ startDate: '02-29' }).startDate).toBe('02-29');
     for (const bad of ['02-30', '13-01', '11-5', 'Nov 15', 1115]) expect(cleanGiftEmail({ startDate: bad }).startDate).toBe('');
     expect(cleanGiftEmail({ enabled: true, frequency: 'daily', sendWeekday: 9, timezone: 'Asia/Seoul' }))
       .toMatchObject({ enabled: true, frequency: 'daily', sendWeekday: 0, timezone: 'Asia/Seoul' });
+    expect(cleanGiftEmail({ frequency: 'twiceweekly', sendWeekday: 2, sendWeekday2: 2 })).toMatchObject({ frequency: 'twiceweekly', sendWeekday: 2, sendWeekday2: 5 });
+    expect(cleanGiftEmail({ phases: [
+      { from: '12-10', frequency: 'daily' },
+      { from: '12-01', frequency: 'twiceweekly', sendWeekday: 1, sendWeekday2: 4 },
+      { from: '12-01', frequency: 'weekly' }, // same day twice: first one kept
+      { from: '13-01', frequency: 'daily' }, // not a day
+      'junk',
+    ] }).phases).toEqual([
+      { from: '12-01', frequency: 'twiceweekly', sendWeekday: 1, sendWeekday2: 4 },
+      { from: '12-10', frequency: 'daily', sendWeekday: 0, sendWeekday2: 3 },
+    ]);
   });
 });
