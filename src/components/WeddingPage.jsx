@@ -291,8 +291,6 @@ const MAIN_LIST_KEY = 'weddingContacts';
 const SECOND_LIST_KEY = 'weddingContactsV2';
 const GUEST_OF_OPTIONS = ['Dan', 'Joanne'];
 const DESTINATION_OPTIONS = ['Yes', 'Maybe', 'Unlikely', 'No'];
-// "3 yes · 1 maybe · 2 no" — maybe only appears once someone is one.
-const destSplitText = (n) => `${n?.yes || 0} yes${n?.maybe ? ` · ${n.maybe} maybe` : ''}${n?.unlikely ? ` · ${n.unlikely} unlikely` : ''} · ${n?.no || 0} no`;
 const DEST_SPLIT_KEY = 'rally.wedding.destSplit';
 
 // What the lettered tiers mean until you say otherwise. A group's description
@@ -438,7 +436,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
      column, no regrouping, no boxes. Saved on the user doc (weddingGroupView)
      so it's the same on the phone; on until switched off. */
   const [groupView, setGroupView] = useState(true);
-  // The By group rows can split each count into Destination yes / maybe / no. A
+  // The By group rows can count each group as a destination wedding (No dropped). A
   // per-device preference; the page works the same if it can't be kept.
   const [showDestSplit, setShowDestSplit] = useState(() => {
     try { return localStorage.getItem(DEST_SPLIT_KEY) === '1'; } catch { return false; }
@@ -2481,6 +2479,9 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
               const label = name || 'Not grouped';
               const on = filterValues(columnFilters[field]).includes(summaryFilterValue(val));
               const exp = (field === 'group' ? attendance : attendance2).byGroup.get(name)?.expected ?? n;
+              // Destination on: the chip counts only who'd still be invited —
+              // everyone in the group but the ones marked No.
+              const shownN = showDestSplit ? n - (destSplit.by[field].get(val)?.no || 0) : n;
               return (
                 <span className={styles.summaryChipGroup} key={val}>
                   <button
@@ -2491,22 +2492,16 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                     title={groupDescription(val) || `Filter the ${field === 'group' ? 'Group' : 'Group 2'} column by this — pick more than one to see them together`}
                   >
                     <span className={styles.summaryChipKey}>{label}</span>
-                    <span className={styles.summaryChipCount}>{n}</span>
-                    {exp !== n && (
+                    <span className={styles.summaryChipCount} data-testid="chip-count">{shownN}</span>
+                    {!showDestSplit && exp !== n && (
                       <span className={styles.summaryChipExpected} data-testid="chip-expected" title="Expected to attend">≈ {exp}</span>
-                    )}
-                    {showDestSplit && (
-                      <span className={styles.summaryChipDest} data-testid="dest-split">
-                        {destSplitText(destSplit.by[field].get(val))}
-                      </span>
                     )}
                   </button>
                 </span>
               );
             })}
             <span className={styles.summaryTotal}>
-              {shownContacts.length} total
-              {showDestSplit && ` · ${destSplitText(destSplit.total)}`}
+              {showDestSplit ? shownContacts.length - destSplit.total.no : shownContacts.length} total
             </span>
             {field === 'group' && (
               <button
@@ -2514,7 +2509,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                 className={`${styles.summaryToggle} ${showDestSplit ? styles.summaryToggleOn : ''}`}
                 onClick={toggleDestSplit}
                 aria-pressed={showDestSplit}
-                title="Show how many in each group are Yes, Maybe, Unlikely and No for Destination"
+                title="Count each group as a destination wedding: guests marked No for Destination drop out"
               >Destination: {showDestSplit ? 'On' : 'Off'}</button>
             )}
           </div>
