@@ -1,10 +1,10 @@
 // The scheduled Christmas gift email (api/gift-digest.js): the owner's gift
 // list from the Gifts tab, as a table — who they're buying for, whether
-// they've got it and wrapped it, what they got, and the ideas saved for anyone still to buy.
+// they've got it and wrapped it, what they got, when it arrives, and the ideas saved for anyone still to buy.
 //
 // Pure, so the page, the endpoint and the tests agree on what it says and on
 // when it is due.
-import { cleanGiftEmail, cleanGiftEmailRule, linkify, giftRowState, GIFT_ROW_COLORS } from './gifts.js';
+import { cleanGiftEmail, cleanGiftEmailRule, linkify, giftRowState, GIFT_ROW_COLORS, giftArrivesText } from './gifts.js';
 
 // 8 AM in the owner's timezone. Vercel runs this cron at fixed UTC hours, so
 // vercel.json fires it at 12:00 and 13:00 UTC (8 AM Eastern in summer and in
@@ -158,6 +158,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
         ? '<span style="color:#15803d;font-weight:700;">✓ Wrapped</span>'
         : '<span style="color:#9ca3af;">Not yet</span>';
       const bg = r.name && GIFT_ROW_COLORS[giftRowState(r)];
+      const arrives = r.name ? giftArrivesText(r) : '';
       let detail;
       if (!r.name) detail = '<span style="color:#9ca3af;">Names aren’t drawn, or you aren’t in this draw</span>';
       else if (r.gift) detail = `<div style="color:#111827;">${esc(r.gift)}</div>`;
@@ -169,6 +170,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
           <td style="${cell}white-space:nowrap;">${status}</td>
           <td style="${cell}white-space:nowrap;">${wrap}</td>
           <td style="${cell}color:#374151;">${detail}</td>
+          <td style="${cell}white-space:nowrap;color:#374151;">${arrives ? esc(arrives) : '<span style="color:#9ca3af;">—</span>'}</td>
         </tr>`;
     }).join('');
     const when = g.date
@@ -185,6 +187,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
           <th style="${head}">Status</th>
           <th style="${head}">Wrapped</th>
           <th style="${head}">What I got / ideas</th>
+          <th style="${head}">Arrives by</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;

@@ -121,6 +121,16 @@ describe('buildGiftEmail', () => {
     expect(html.match(/<tr style="background:#FEFCE8;">/g)).toHaveLength(1);
   });
 
+  it('shows when each gift arrives', () => {
+    const rows = [
+      { ...groups[0].rows[0], arrivesFrom: '2026-12-18', arrivesTo: '2026-12-22' },
+      groups[0].rows[2],
+    ];
+    const { html } = buildGiftEmail([{ ...groups[0], rows }]);
+    expect(html).toContain('>Arrives by</th>');
+    expect(html).toContain('Dec 18 – 22');
+  });
+
   it('celebrates a finished list', () => {
     const done = [{ ...groups[0], rows: groups[0].rows.map((r) => ({ ...r, got: !!r.name })) }];
     expect(buildGiftEmail(done).subject).toBe('🎁 Gift list: all 3 bought');
