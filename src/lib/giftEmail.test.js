@@ -107,6 +107,20 @@ describe('buildGiftEmail', () => {
     expect(html).toContain('Sent every Sunday');
   });
 
+  it('shows the wrapped tick and colours each row by its ticks', () => {
+    const rows = [
+      { ...groups[0].rows[0], got: true, wrapped: true },
+      { ...groups[0].rows[2], got: true, wrapped: false },
+      groups[0].rows[3],
+    ];
+    const { html } = buildGiftEmail([{ ...groups[0], rows }]);
+    expect(html).toContain('>Wrapped</th>');
+    expect(html).toContain('✓ Wrapped');
+    expect(html).toContain('1 of 3 wrapped');
+    expect(html.match(/<tr style="background:#F0FDF4;">/g)).toHaveLength(1);
+    expect(html.match(/<tr style="background:#FEFCE8;">/g)).toHaveLength(1);
+  });
+
   it('celebrates a finished list', () => {
     const done = [{ ...groups[0], rows: groups[0].rows.map((r) => ({ ...r, got: !!r.name })) }];
     expect(buildGiftEmail(done).subject).toBe('🎁 Gift list: all 3 bought');

@@ -187,8 +187,9 @@ export function addGenericIdea(saved, raw) {
 }
 
 // What the owner has bought, kept per event and per year on their user doc:
-//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, gift } } } }
-// `got` is the tick ("bought it"), `gift` what they got, in their own words.
+//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, wrapped, gift } } } }
+// `got` is the tick ("bought it"), `wrapped` the second tick ("wrapped it"),
+// `gift` what they got, in their own words.
 // A Secret Santa pick is keyed by its draw, not by who was drawn, so the row
 // keeps its note if a guest is renamed; everyone else is keyed by name.
 
@@ -201,13 +202,23 @@ export function giftRowKey(row) {
 
 const GIFT_TEXT_MAX = 300;
 
-/** One saved entry, tidied: { got: boolean, gift: string }. */
+/** One saved entry, tidied: { got: boolean, wrapped: boolean, gift: string }. */
 export function cleanGiftEntry(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-  return { got: o.got === true, gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX) };
+  return { got: o.got === true, wrapped: o.wrapped === true, gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX) };
 }
 
-/** The saved entries for one event's year, tidied: { [rowKey]: { got, gift } }. */
+/**
+ * A row's colour from its two ticks: 'done' (got it and wrapped — green),
+ * 'half' (one of the two — yellow) or '' (neither).
+ */
+export const giftRowState = (entry) => {
+  const n = (entry?.got === true ? 1 : 0) + (entry?.wrapped === true ? 1 : 0);
+  return n === 2 ? 'done' : n === 1 ? 'half' : '';
+};
+export const GIFT_ROW_COLORS = { done: '#F0FDF4', half: '#FEFCE8' };
+
+/** The saved entries for one event's year, tidied: { [rowKey]: { got, wrapped, gift } }. */
 export function giftStatusFor(saved, eventId, year) {
   const all = saved && typeof saved === 'object' ? saved : {};
   const forYear = all?.[eventId]?.[String(year)];
@@ -222,6 +233,10 @@ export function giftStatusFor(saved, eventId, year) {
 /** How many of `keys` are ticked off in `status`. */
 export const giftsBought = (status, keys) => (Array.isArray(keys) ? keys : [])
   .filter((k) => status?.[k]?.got === true).length;
+
+/** How many of `keys` are ticked as wrapped in `status`. */
+export const giftsWrapped = (status, keys) => (Array.isArray(keys) ? keys : [])
+  .filter((k) => status?.[k]?.wrapped === true).length;
 
 // The scheduled gift email's settings, on the owner's user doc as `giftEmail`.
 // `frequency` is 'daily', 'weekly', 'twiceweekly' or 'every2weeks'; a weekly

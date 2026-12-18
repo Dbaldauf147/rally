@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, cleanGiftEmail } from './gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, giftsWrapped, giftRowState, cleanGiftEmail } from './gifts';
 
 const friends = [
   { id: 'f1', name: 'Sally Baldauf', email: 'sally@x.com', giftIdeas: ['  Garden gloves ', '', 'Tea'] },
@@ -141,17 +141,26 @@ describe('gift status', () => {
   });
 
   it('reads one event-year, tidied', () => {
-    const saved = { e1: { 2026: { 'pick:main': { got: true, gift: '  Bourbon ' }, 'person:x': 'junk' }, 2025: { 'pick:main': { got: true } } } };
-    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, gift: 'Bourbon' }, 'person:x': { got: false, gift: '' } });
+    const saved = { e1: { 2026: { 'pick:main': { got: true, wrapped: true, gift: '  Bourbon ' }, 'person:x': 'junk' }, 2025: { 'pick:main': { got: true } } } };
+    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, wrapped: true, gift: 'Bourbon' }, 'person:x': { got: false, wrapped: false, gift: '' } });
     expect(giftStatusFor(saved, 'e1', 2024)).toEqual({});
     expect(giftStatusFor(null, 'e1', 2026)).toEqual({});
-    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, gift: 'x'.repeat(300) });
+    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, wrapped: false, gift: 'x'.repeat(300) });
   });
 
   it('counts the ticked rows among the ones on the list', () => {
     const status = { a: { got: true }, b: { got: false }, gone: { got: true } };
     expect(giftsBought(status, ['a', 'b', 'c'])).toBe(1);
     expect(giftsBought(undefined, ['a'])).toBe(0);
+  });
+
+  it('counts the wrapped rows, and colours a row by its two ticks', () => {
+    const status = { a: { got: true, wrapped: true }, b: { got: true }, gone: { wrapped: true } };
+    expect(giftsWrapped(status, ['a', 'b', 'c'])).toBe(1);
+    expect(giftRowState({ got: true, wrapped: true })).toBe('done');
+    expect(giftRowState({ got: true })).toBe('half');
+    expect(giftRowState({ wrapped: true })).toBe('half');
+    expect(giftRowState({})).toBe('');
   });
 
   it('tidies the email settings', () => {

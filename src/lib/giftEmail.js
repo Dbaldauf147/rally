@@ -1,10 +1,10 @@
 // The scheduled Christmas gift email (api/gift-digest.js): the owner's gift
 // list from the Gifts tab, as a table — who they're buying for, whether
-// they've got it, what they got, and the ideas saved for anyone still to buy.
+// they've got it and wrapped it, what they got, and the ideas saved for anyone still to buy.
 //
 // Pure, so the page, the endpoint and the tests agree on what it says and on
 // when it is due.
-import { cleanGiftEmail, cleanGiftEmailRule, linkify } from './gifts.js';
+import { cleanGiftEmail, cleanGiftEmailRule, linkify, giftRowState, GIFT_ROW_COLORS } from './gifts.js';
 
 // 8 AM in the owner's timezone. Vercel runs this cron at fixed UTC hours, so
 // vercel.json fires it at 12:00 and 13:00 UTC (8 AM Eastern in summer and in
@@ -138,8 +138,12 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
 
   const counts = list.reduce((acc, g) => {
     const people = g.rows.filter((r) => r.name);
-    return { total: acc.total + people.length, got: acc.got + people.filter((r) => r.got).length };
-  }, { total: 0, got: 0 });
+    return {
+      total: acc.total + people.length,
+      got: acc.got + people.filter((r) => r.got).length,
+      wrapped: acc.wrapped + people.filter((r) => r.wrapped).length,
+    };
+  }, { total: 0, got: 0, wrapped: 0 });
   const left = counts.total - counts.got;
 
   const sections = list.map((g) => {
@@ -150,15 +154,20 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
       const status = !r.name ? '' : r.got
         ? '<span style="color:#15803d;font-weight:700;">✓ Got it</span>'
         : '<span style="color:#b45309;font-weight:600;">Still to buy</span>';
+      const wrap = !r.name ? '' : r.wrapped
+        ? '<span style="color:#15803d;font-weight:700;">✓ Wrapped</span>'
+        : '<span style="color:#9ca3af;">Not yet</span>';
+      const bg = r.name && GIFT_ROW_COLORS[giftRowState(r)];
       let detail;
       if (!r.name) detail = '<span style="color:#9ca3af;">Names aren’t drawn, or you aren’t in this draw</span>';
       else if (r.gift) detail = `<div style="color:#111827;">${esc(r.gift)}</div>`;
       else if (r.got) detail = '<span style="color:#9ca3af;">—</span>';
       else detail = r.found ? ideasHtml(r.ideas) : '<span style="color:#b45309;">Not on your Friends page, so no gift ideas to show</span>';
       return `
-        <tr>
+        <tr${bg ? ` style="background:${bg};"` : ''}>
           <td style="${cell}">${who}${muted(esc(r.role))}</td>
           <td style="${cell}white-space:nowrap;">${status}</td>
+          <td style="${cell}white-space:nowrap;">${wrap}</td>
           <td style="${cell}color:#374151;">${detail}</td>
         </tr>`;
     }).join('');
@@ -174,6 +183,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
         <thead><tr>
           <th style="${head}">Who</th>
           <th style="${head}">Status</th>
+          <th style="${head}">Wrapped</th>
           <th style="${head}">What I got / ideas</th>
         </tr></thead>
         <tbody>${rows}</tbody>
@@ -187,7 +197,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
   const html = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:720px;margin:0 auto;padding:1.5rem;">
       <h1 style="font-size:1.35rem;color:#991b1b;margin:0 0 0.25rem;">🎄 Your Christmas gift list</h1>
-      <p style="color:#4b5563;margin:0;">${counts.got} of ${counts.total} bought${left ? ` — ${left} to go` : ' — all done!'}.</p>
+      <p style="color:#4b5563;margin:0;">${counts.got} of ${counts.total} bought${left ? ` — ${left} to go` : ' — all done!'} · ${counts.wrapped} of ${counts.total} wrapped.</p>
       ${sections}
       ${appUrl ? `<a href="${esc(appUrl)}/event/${esc(list[0].eventId)}" style="display:inline-block;background:#b91c1c;color:#fff;padding:0.55rem 1.1rem;border-radius:8px;text-decoration:none;font-weight:600;margin-top:1.25rem;">Open the gift list</a>` : ''}
       <p style="color:#9ca3af;font-size:0.75rem;margin-top:1.5rem;">Sent ${esc(schedule || 'on your schedule')} at 8 AM. Change or turn it off on the Gifts tab of the event. It stops on its own once the day has passed.</p>
