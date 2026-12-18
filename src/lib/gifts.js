@@ -187,9 +187,10 @@ export function addGenericIdea(saved, raw) {
 }
 
 // What the owner has bought, kept per event and per year on their user doc:
-//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, wrapped, gift } } } }
+//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, wrapped, gift, arrivesFrom, arrivesTo } } } }
 // `got` is the tick ("bought it"), `wrapped` the second tick ("wrapped it"),
-// `gift` what they got, in their own words.
+// `gift` what they got, in their own words, and `arrivesFrom` / `arrivesTo`
+// when it should turn up ('YYYY-MM-DD'; a single day has no `arrivesTo`).
 // A Secret Santa pick is keyed by its draw, not by who was drawn, so the row
 // keeps its note if a guest is renamed; everyone else is keyed by name.
 
@@ -202,10 +203,47 @@ export function giftRowKey(row) {
 
 const GIFT_TEXT_MAX = 300;
 
-/** One saved entry, tidied: { got: boolean, wrapped: boolean, gift: string }. */
+const isoDay = (v) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : '';
+};
+
+/**
+ * When a gift should arrive, tidied: { arrivesFrom, arrivesTo }. A range needs
+ * a start; an end before the start is turned round, and an end on the start
+ * day is just that day.
+ */
+export function cleanArrives(from, to) {
+  let a = isoDay(from);
+  let b = isoDay(to);
+  if (!a) [a, b] = [b, ''];
+  if (a && b && b < a) [a, b] = [b, a];
+  if (b === a) b = '';
+  return { arrivesFrom: a, arrivesTo: b };
+}
+
+/** One saved entry, tidied: { got, wrapped, gift, arrivesFrom, arrivesTo }. */
 export function cleanGiftEntry(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-  return { got: o.got === true, wrapped: o.wrapped === true, gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX) };
+  return {
+    got: o.got === true,
+    wrapped: o.wrapped === true,
+    gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX),
+    ...cleanArrives(o.arrivesFrom, o.arrivesTo),
+  };
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayText = (s) => `${MONTH_SHORT[Number(s.slice(5, 7)) - 1]} ${Number(s.slice(8, 10))}`;
+
+/** "Dec 18", "Dec 18 – 22", "Dec 30 – Jan 2", or '' when no date is set. */
+export function giftArrivesText(entry) {
+  const { arrivesFrom: a, arrivesTo: b } = cleanArrives(entry?.arrivesFrom, entry?.arrivesTo);
+  if (!a) return '';
+  if (!b) return dayText(a);
+  return a.slice(0, 7) === b.slice(0, 7) ? `${dayText(a)} – ${Number(b.slice(8, 10))}` : `${dayText(a)} – ${dayText(b)}`;
 }
 
 /**
@@ -218,7 +256,7 @@ export const giftRowState = (entry) => {
 };
 export const GIFT_ROW_COLORS = { done: '#F0FDF4', half: '#FEFCE8' };
 
-/** The saved entries for one event's year, tidied: { [rowKey]: { got, wrapped, gift } }. */
+/** The saved entries for one event's year, tidied: { [rowKey]: cleanGiftEntry }. */
 export function giftStatusFor(saved, eventId, year) {
   const all = saved && typeof saved === 'object' ? saved : {};
   const forYear = all?.[eventId]?.[String(year)];

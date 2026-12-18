@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, giftsWrapped, giftRowState, cleanGiftEmail } from './gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, giftsWrapped, giftRowState, cleanArrives, giftArrivesText, cleanGiftEmail } from './gifts';
 
 const friends = [
   { id: 'f1', name: 'Sally Baldauf', email: 'sally@x.com', giftIdeas: ['  Garden gloves ', '', 'Tea'] },
@@ -142,16 +142,28 @@ describe('gift status', () => {
 
   it('reads one event-year, tidied', () => {
     const saved = { e1: { 2026: { 'pick:main': { got: true, wrapped: true, gift: '  Bourbon ' }, 'person:x': 'junk' }, 2025: { 'pick:main': { got: true } } } };
-    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, wrapped: true, gift: 'Bourbon' }, 'person:x': { got: false, wrapped: false, gift: '' } });
+    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, wrapped: true, gift: 'Bourbon', arrivesFrom: '', arrivesTo: '' }, 'person:x': { got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' } });
     expect(giftStatusFor(saved, 'e1', 2024)).toEqual({});
     expect(giftStatusFor(null, 'e1', 2026)).toEqual({});
-    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, wrapped: false, gift: 'x'.repeat(300) });
+    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, wrapped: false, gift: 'x'.repeat(300), arrivesFrom: '', arrivesTo: '' });
   });
 
   it('counts the ticked rows among the ones on the list', () => {
     const status = { a: { got: true }, b: { got: false }, gone: { got: true } };
     expect(giftsBought(status, ['a', 'b', 'c'])).toBe(1);
     expect(giftsBought(undefined, ['a'])).toBe(0);
+  });
+
+  it('tidies an arrival day or range, and names it', () => {
+    expect(cleanArrives('2026-12-18', '')).toEqual({ arrivesFrom: '2026-12-18', arrivesTo: '' });
+    expect(cleanArrives('2026-12-22', '2026-12-18')).toEqual({ arrivesFrom: '2026-12-18', arrivesTo: '2026-12-22' });
+    expect(cleanArrives('2026-12-18', '2026-12-18')).toEqual({ arrivesFrom: '2026-12-18', arrivesTo: '' });
+    expect(cleanArrives('', '2026-12-20')).toEqual({ arrivesFrom: '2026-12-20', arrivesTo: '' });
+    expect(cleanArrives('2026-02-30', 'soon')).toEqual({ arrivesFrom: '', arrivesTo: '' });
+    expect(giftArrivesText({ arrivesFrom: '2026-12-18' })).toBe('Dec 18');
+    expect(giftArrivesText({ arrivesFrom: '2026-12-18', arrivesTo: '2026-12-22' })).toBe('Dec 18 – 22');
+    expect(giftArrivesText({ arrivesFrom: '2026-12-30', arrivesTo: '2027-01-02' })).toBe('Dec 30 – Jan 2');
+    expect(giftArrivesText({})).toBe('');
   });
 
   it('counts the wrapped rows, and colours a row by its two ticks', () => {

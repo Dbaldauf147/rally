@@ -29,15 +29,15 @@ describe('secretSantaGifts', () => {
     const [g] = run();
     expect(g).toMatchObject({ eventId: 'e1', title: 'Christmas', year: 2026, daysUntil: 33 });
     expect(g.rows).toEqual([
-      { key: 'pick:main', role: 'Secret Santa pick', name: 'Milan Sova', found: true, ideas: ['Whisky'], got: false, wrapped: false, gift: '' },
-      { key: 'pick:sibs', role: 'Secret Santa pick — Sibs', name: 'Amy Baldauf', found: true, ideas: [], got: false, wrapped: false, gift: '' },
-      { key: 'pick:kids', role: 'Secret Santa pick — Kids', name: null, found: false, ideas: [], got: false, wrapped: false, gift: '' },
-      { key: 'person:joanne', role: 'Also buying for', name: 'Joanne (Joo Yeon) Seo', found: true, ideas: ['Candle'], got: false, wrapped: false, gift: '' },
-      { key: 'person:sally baldauf', role: 'Mom', name: 'Sally Baldauf', found: true, ideas: ['Garden gloves'], got: false, wrapped: false, gift: '' },
-      { key: 'person:brian baldauf', role: 'Dad', name: 'Brian Baldauf', found: false, ideas: [], got: false, wrapped: false, gift: '' },
-      { key: 'person:yejoon', role: 'Also buying for', name: 'Yejoon', found: false, ideas: [], got: false, wrapped: false, gift: '' },
-      { key: 'person:shannon seo', role: 'Also buying for', name: 'Shannon Seo', found: false, ideas: [], got: false, wrapped: false, gift: '' },
-      { key: 'person:uncle bob', role: 'Also buying for', name: 'Uncle Bob', found: false, ideas: [], got: false, wrapped: false, gift: '' },
+      { key: 'pick:main', role: 'Secret Santa pick', name: 'Milan Sova', found: true, ideas: ['Whisky'], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'pick:sibs', role: 'Secret Santa pick — Sibs', name: 'Amy Baldauf', found: true, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'pick:kids', role: 'Secret Santa pick — Kids', name: null, found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:joanne', role: 'Also buying for', name: 'Joanne (Joo Yeon) Seo', found: true, ideas: ['Candle'], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:sally baldauf', role: 'Mom', name: 'Sally Baldauf', found: true, ideas: ['Garden gloves'], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:brian baldauf', role: 'Dad', name: 'Brian Baldauf', found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:yejoon', role: 'Also buying for', name: 'Yejoon', found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:shannon seo', role: 'Also buying for', name: 'Shannon Seo', found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
+      { key: 'person:uncle bob', role: 'Also buying for', name: 'Uncle Bob', found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' },
     ]);
   });
 

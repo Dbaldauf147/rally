@@ -33,9 +33,9 @@ function currentOccurrence(event, today) {
  * `events` are the owner's events as { id, ...doc }, `userDoc` their user doc
  * (where the draws live — lib/secretSanta.js), `me` is { uid, email }.
  * Returns, soonest event first:
- *   [{ eventId, title, year, date, daysUntil, rows: [{ key, role, name, found, ideas, got, wrapped, gift }] }]
+ *   [{ eventId, title, year, date, daysUntil, rows: [{ key, role, name, found, ideas, got, wrapped, gift, arrivesFrom, arrivesTo }] }]
  * A row with a null `name` is an exchange with no pick for the owner. `got`,
- * `wrapped` and `gift` are what the owner has marked on the Gifts tab (giftStatus).
+ * `wrapped`, `gift` and `arrivesFrom` / `arrivesTo` are what the owner has marked on the Gifts tab (giftStatus).
  */
 export function secretSantaGifts({ events, userDoc, friends, me, today = new Date() }) {
   const start = dayOf(today);
@@ -51,7 +51,7 @@ export function secretSantaGifts({ events, userDoc, friends, me, today = new Dat
     if (!exchanges.some((x) => Array.isArray(x.record?.pairs) && x.record.pairs.length > 0)) continue;
 
     const status = giftStatusFor(data.giftStatus, event.id, year);
-    const marked = (key) => ({ got: status[key]?.got === true, wrapped: status[key]?.wrapped === true, gift: status[key]?.gift || '' });
+    const marked = (key) => ({ got: status[key]?.got === true, wrapped: status[key]?.wrapped === true, gift: status[key]?.gift || '', arrivesFrom: status[key]?.arrivesFrom || '', arrivesTo: status[key]?.arrivesTo || '' });
     const person = (key, role, ref) => {
       const friend = findFriend(friends, ref, data.giftFriendLinks);
       return { key, role, name: friend?.name || ref.name || ref.email || 'Someone', found: !!friend, ideas: giftIdeasOf(friend), ...marked(key) };
@@ -61,7 +61,7 @@ export function secretSantaGifts({ events, userDoc, friends, me, today = new Dat
       const role = `Secret Santa pick${x.name ? ` — ${x.name}` : ''}`;
       const key = giftRowKey({ kind: 'pick', drawId: x.id });
       const pick = myPick(x.record, me);
-      if (!pick) { rows.push({ key, role, name: null, found: false, ideas: [], got: false, wrapped: false, gift: '' }); continue; }
+      if (!pick) { rows.push({ key, role, name: null, found: false, ideas: [], got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' }); continue; }
       // A pick is stored as it was at the draw; name the guest as they are now.
       const m = event.members?.[pick.key];
       rows.push(person(key, role, m && typeof m === 'object' ? { name: m.name || pick.name, email: m.email || pick.email } : pick));
