@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useEvents } from '../hooks/useEvents';
 import { getVotingEventsForState, VOTING_TYPES } from '../electionDates';
 import { getHolidayMap } from '../holidays';
+import { loadHolidays } from '../lib/holidayStore';
 import { isRecurring, occurrencesInRange } from '../lib/recurrence';
 import { API_BASE, isNativeApp } from '../native';
 import { fetchDailyForecast, geocode, wetDay } from '../lib/weather';
@@ -361,6 +362,34 @@ export function Plans() {
     localStorage.setItem('google-cal-selected-multi', JSON.stringify(selectedIds));
   }, [selectedIds]);
 
+  // The owner's grid also goes out at the top of Prep Day's meal-vote email,
+  // built server-side (api/plans-grid-export.js). Everything that grid needs
+  // and only this browser knows — the Google connection, the calendars picked,
+  // the Holidays list — is copied up whenever it changes. Disconnecting
+  // forgets it there too (see disconnect()).
+  const lastSync = useRef('');
+  useEffect(() => {
+    if (!isOwner || !googleConnected || !user) return;
+    const body = {
+      refreshToken: localStorage.getItem('google-cal-refresh') || '',
+      selectedIds,
+      holidays: loadHolidays(),
+    };
+    const json = JSON.stringify(body);
+    if (json === lastSync.current) return;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(`${API_BASE}/api/plans-settings`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: json,
+        });
+        if (res.ok) lastSync.current = json;
+      } catch { /* the email just shows the last copy; the page is unaffected */ }
+    })();
+  }, [isOwner, googleConnected, user, selectedIds]);
+
   // Listen for OAuth popup callback so connecting refreshes state without a reload
   useEffect(() => {
     function onMessage(e) {
@@ -486,6 +515,16 @@ export function Plans() {
   }
 
   function disconnect() {
+    if (isOwner && user) {
+      user.getIdToken()
+        .then((token) => fetch(`${API_BASE}/api/plans-settings`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ disconnect: true }),
+        }))
+        .catch(() => {});
+      lastSync.current = '';
+    }
     localStorage.removeItem('google-cal-token');
     localStorage.removeItem('google-cal-refresh');
     localStorage.removeItem('google-cal-expiry');
