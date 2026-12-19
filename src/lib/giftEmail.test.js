@@ -121,6 +121,20 @@ describe('buildGiftEmail', () => {
     expect(html.match(/<tr style="background:#FEFCE8;">/g)).toHaveLength(1);
   });
 
+  it('lists untouched rows first, yellow next, green last', () => {
+    const rows = [
+      { ...groups[0].rows[0], got: true, wrapped: true },
+      { ...groups[0].rows[2], got: true, wrapped: false },
+      groups[0].rows[1],
+      groups[0].rows[3],
+    ];
+    const { html } = buildGiftEmail([{ ...groups[0], rows }]);
+    const at = (s) => html.indexOf(s);
+    expect(at('No pick yet')).toBeLessThan(at('Yejoon'));
+    expect(at('Yejoon')).toBeLessThan(at('Sally'));
+    expect(at('Sally')).toBeLessThan(at('Milan'));
+  });
+
   it('shows when each gift arrives', () => {
     const rows = [
       { ...groups[0].rows[0], arrivesFrom: '2026-12-18', arrivesTo: '2026-12-22' },
