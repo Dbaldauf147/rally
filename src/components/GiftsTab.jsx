@@ -6,7 +6,7 @@ import { API_BASE } from '../native';
 import { useSecretSantaHistory } from '../hooks/useSecretSantaHistory';
 import {
   giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey,
-  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, giftsWrapped, giftRowState, GIFT_ROW_COLORS, cleanArrives, cleanGiftEmail, GIFT_EMAIL_MAX_PHASES,
+  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, giftsWrapped, giftRowState, GIFT_ROW_COLORS, sortGiftRows, cleanArrives, cleanGiftEmail, GIFT_EMAIL_MAX_PHASES,
 } from '../lib/gifts';
 import { WEEKDAYS, MONTHS, giftEmailScheduleText } from '../lib/giftEmail';
 import { FriendsPage } from './FriendsPage';
@@ -27,7 +27,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   const [links, setLinks] = useState({}); // name → Friends contact, tagged by hand
   const [status, setStatus] = useState({}); // rowKey → { got, wrapped, gift, arrivesFrom, arrivesTo }, this event and year
   const [emailCfg, setEmailCfg] = useState(null);
-  const [drawHasPick, setDrawHasPick] = useState({}); // drawId → whether you have a pick in it
+  const [drawPicks, setDrawPicks] = useState({}); // drawId → { loaded, pick } for each extra draw
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
 
   useEffect(() => {
@@ -93,10 +93,29 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   // be ticked, so it mustn't keep the list from reaching "all done".
   const keys = [
     ...(mainPick ? [giftRowKey({ kind: 'pick', drawId: '' })] : []),
-    ...draws.filter((d) => drawHasPick[d.id]).map((d) => giftRowKey({ kind: 'pick', drawId: d.id })),
+    ...draws.filter((d) => drawPicks[d.id]?.pick).map((d) => giftRowKey({ kind: 'pick', drawId: d.id })),
     ...people.map((p) => giftRowKey({ kind: 'person', name: p })),
   ];
   const got = giftsBought(status, keys);
+  // Every row, then ordered by colour: untouched first, yellow, green last.
+  const rows = sortGiftRows([
+    ...(history === null && !loadError ? [] : [{
+      key: 'main', testid: 'gift-pick-main', rowKey: giftRowKey({ kind: 'pick', drawId: '' }),
+      label: `Secret Santa pick${draws.length ? ' — Secret Santa' : ''}`,
+      person: mainPick ? current(mainPick) : null, empty: `No pick yet for ${year}`,
+    }]),
+    ...draws.filter((d) => drawPicks[d.id]?.loaded).map((d) => ({
+      key: `draw-${d.id}`, testid: `gift-pick-${d.id}`, rowKey: giftRowKey({ kind: 'pick', drawId: d.id }),
+      label: `Secret Santa pick — ${d.name}`,
+      person: drawPicks[d.id].pick ? current(drawPicks[d.id].pick) : null, empty: `No pick yet for ${d.name}`,
+    })),
+    ...people.map((p) => ({
+      key: `person-${p}`, testid: `gift-person-${p}`, rowKey: giftRowKey({ kind: 'person', name: p }),
+      label: isAlwaysGiftPerson(p) ? (giftRelation(p) || 'Always buying for') : 'Also buying for',
+      person: { name: p, email: '' },
+      onRemove: isAlwaysGiftPerson(p) ? undefined : () => savePeople(people.filter((x) => x !== p)),
+    })),
+  ], (r) => (r.person ? status[r.rowKey] : null));
   const wrapped = giftsWrapped(status, keys);
 
   return (
@@ -131,32 +150,13 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
               <th style={th}>Arrives by</th>
             </tr>
           </thead>
-          {history === null && !loadError ? (
+          {history === null && !loadError && (
             <tbody><tr><td colSpan={5} style={{ ...td, color: '#6B7280' }}>Loading…</td></tr></tbody>
-          ) : (
-            <GiftRow
-              {...rowProps}
-              testid="gift-pick-main"
-              rowKey={giftRowKey({ kind: 'pick', drawId: '' })}
-              label={`Secret Santa pick${draws.length ? ' — Secret Santa' : ''}`}
-              person={mainPick ? current(mainPick) : null}
-              empty={`No pick yet for ${year}`}
-            />
           )}
           {draws.map((d) => (
-            <DrawPick key={d.id} draw={d} eventId={eventId} year={year} me={me} current={current} rowProps={rowProps} onPick={(has) => setDrawHasPick((m) => (m[d.id] === has ? m : { ...m, [d.id]: has }))} />
+            <DrawPick key={d.id} draw={d} eventId={eventId} year={year} me={me} user={user} onPick={(v) => setDrawPicks((m) => (m[d.id]?.loaded === v.loaded && JSON.stringify(m[d.id]?.pick) === JSON.stringify(v.pick) ? m : { ...m, [d.id]: v }))} />
           ))}
-          {people.map((p) => (
-            <GiftRow
-              {...rowProps}
-              key={p}
-              testid={`gift-person-${p}`}
-              rowKey={giftRowKey({ kind: 'person', name: p })}
-              label={isAlwaysGiftPerson(p) ? (giftRelation(p) || 'Always buying for') : 'Also buying for'}
-              person={{ name: p, email: '' }}
-              onRemove={isAlwaysGiftPerson(p) ? undefined : () => savePeople(people.filter((x) => x !== p))}
-            />
-          ))}
+          {rows.map(({ key, ...r }) => <GiftRow {...rowProps} {...r} key={key} />)}
         </table>
       </div>
 
@@ -191,22 +191,15 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
 }
 
 // Who the owner drew in one of the event's extra draws ("Sibs Secret Santa").
-function DrawPick({ draw, eventId, year, me, current, rowProps, onPick }) {
-  const { history, loadError } = useSecretSantaHistory(rowProps.user, eventId, draw.id);
+// Renders nothing: it reports { loaded, pick } up so the row can be sorted
+// with the rest.
+function DrawPick({ draw, eventId, year, me, user, onPick }) {
+  const { history, loadError } = useSecretSantaHistory(user, eventId, draw.id);
+  const loaded = !(history === null && !loadError);
   const pick = history ? myPick(history[year], me) : null;
-  const hasPick = !!pick;
-  useEffect(() => { onPick(hasPick); }, [hasPick]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (history === null && !loadError) return null;
-  return (
-    <GiftRow
-      {...rowProps}
-      testid={`gift-pick-${draw.id}`}
-      rowKey={giftRowKey({ kind: 'pick', drawId: draw.id })}
-      label={`Secret Santa pick — ${draw.name}`}
-      person={pick ? current(pick) : null}
-      empty={`No pick yet for ${draw.name}`}
-    />
-  );
+  const pickJson = JSON.stringify(pick);
+  useEffect(() => { onPick({ loaded, pick }); }, [loaded, pickJson]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 // One person: a table row with the tick, who they are and what you got them,

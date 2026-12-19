@@ -256,6 +256,19 @@ export const giftRowState = (entry) => {
 };
 export const GIFT_ROW_COLORS = { done: '#F0FDF4', half: '#FEFCE8' };
 
+const STATE_RANK = { '': 0, half: 1, done: 2 };
+/**
+ * Rows ordered by their colour: untouched first, yellow (half) in the middle,
+ * green (done) at the bottom. Stable, so rows keep their order within each
+ * band. `entryOf(row)` gives the row's { got, wrapped } (default: the row).
+ */
+export function sortGiftRows(rows, entryOf = (r) => r) {
+  return (Array.isArray(rows) ? rows : [])
+    .map((row, i) => ({ row, i, rank: STATE_RANK[giftRowState(entryOf(row))] }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((x) => x.row);
+}
+
 /** The saved entries for one event's year, tidied: { [rowKey]: cleanGiftEntry }. */
 export function giftStatusFor(saved, eventId, year) {
   const all = saved && typeof saved === 'object' ? saved : {};

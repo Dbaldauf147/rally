@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, giftsWrapped, giftRowState, cleanArrives, giftArrivesText, cleanGiftEmail } from './gifts';
+import { giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey, giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, cleanGiftEntry, giftsBought, giftsWrapped, giftRowState, sortGiftRows, cleanArrives, giftArrivesText, cleanGiftEmail } from './gifts';
 
 const friends = [
   { id: 'f1', name: 'Sally Baldauf', email: 'sally@x.com', giftIdeas: ['  Garden gloves ', '', 'Tea'] },
@@ -173,6 +173,16 @@ describe('gift status', () => {
     expect(giftRowState({ got: true })).toBe('half');
     expect(giftRowState({ wrapped: true })).toBe('half');
     expect(giftRowState({})).toBe('');
+  });
+
+  it('sorts rows untouched, then yellow, then green, keeping order within each', () => {
+    const rows = [
+      { n: 'a', got: true, wrapped: true }, { n: 'b', got: true }, { n: 'c' },
+      { n: 'd', wrapped: true }, { n: 'e' }, { n: 'f', got: true, wrapped: true },
+    ];
+    expect(sortGiftRows(rows).map((r) => r.n)).toEqual(['c', 'e', 'b', 'd', 'a', 'f']);
+    expect(sortGiftRows(rows, () => null).map((r) => r.n)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(sortGiftRows(undefined)).toEqual([]);
   });
 
   it('tidies the email settings', () => {

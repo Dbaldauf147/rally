@@ -4,7 +4,7 @@
 //
 // Pure, so the page, the endpoint and the tests agree on what it says and on
 // when it is due.
-import { cleanGiftEmail, cleanGiftEmailRule, linkify, giftRowState, GIFT_ROW_COLORS, giftArrivesText } from './gifts.js';
+import { cleanGiftEmail, cleanGiftEmailRule, linkify, giftRowState, sortGiftRows, GIFT_ROW_COLORS, giftArrivesText } from './gifts.js';
 
 // 8 AM in the owner's timezone. Vercel runs this cron at fixed UTC hours, so
 // vercel.json fires it at 12:00 and 13:00 UTC (8 AM Eastern in summer and in
@@ -147,7 +147,7 @@ export function buildGiftEmail(groups, { appUrl = '', schedule = '' } = {}) {
   const left = counts.total - counts.got;
 
   const sections = list.map((g) => {
-    const rows = g.rows.map((r) => {
+    const rows = sortGiftRows(g.rows, (r) => (r.name ? r : null)).map((r) => {
       const who = r.name
         ? `<span style="font-weight:600;color:#111827;${r.got ? 'text-decoration:line-through;color:#6b7280;' : ''}">${esc(r.name)}</span>`
         : '<span style="color:#9ca3af;">No pick yet</span>';
