@@ -48,7 +48,8 @@ function Notice({ emoji, title, children }) {
   );
 }
 
-function WishItems({ wishes, onRemove, busy }) {
+// `claims` (somebody else's list only): { claimed: Set of wish ids, mine: Set, busyId, setClaimed }.
+function WishItems({ wishes, onRemove, busy, claims }) {
   return (
     <ul className={styles.wishes}>
       {wishes.map((w) => (
@@ -62,6 +63,7 @@ function WishItems({ wishes, onRemove, busy }) {
               </a>
             )}
           </div>
+          {claims && <ClaimControl wish={w} claims={claims} />}
           {onRemove && (
             <button type="button" className={styles.removeBtn} disabled={busy} onClick={() => onRemove(w.id)} aria-label={`Remove ${w.text}`} title="Remove">×</button>
           )}
@@ -69,6 +71,119 @@ function WishItems({ wishes, onRemove, busy }) {
       ))}
     </ul>
   );
+}
+
+function ClaimControl({ wish, claims }) {
+  const busy = claims.busyId !== null;
+  if (claims.mine.has(wish.id)) {
+    return (
+      <span className={styles.claim} data-testid={`claimed-mine-${wish.id}`}>
+        <span className={`${styles.claimBadge} ${styles.claimMine}`}>✓ You claimed this</span>
+        <button type="button" className={styles.linkBtn} disabled={busy} onClick={() => claims.setClaimed(wish.id, false)} aria-label={`Undo your claim on ${wish.text}`} data-testid={`unclaim-${wish.id}`}>Undo</button>
+      </span>
+    );
+  }
+  if (claims.claimed.has(wish.id)) {
+    return <span className={styles.claim}><span className={styles.claimBadge} data-testid={`claimed-${wish.id}`}>Claimed</span></span>;
+  }
+  return (
+    <span className={styles.claim}>
+      <button type="button" className={styles.claimBtn} disabled={busy} onClick={() => claims.setClaimed(wish.id, true)} aria-label={`Claim ${wish.text}`} data-testid={`claim-${wish.id}`}>Claim</button>
+    </span>
+  );
+}
+
+// Claimed gifts (lib/wishlistClaims.js). The server says which gifts on other
+// people's lists are taken; which of those are *yours* only this browser
+// knows, from the tokens it keeps: { [target]: { [wishId]: token } }.
+const claimsKey = (eventId, meKey) => `rally_wishlist_claims_${eventId}_${meKey}`;
+function loadClaimTokens(eventId, meKey) {
+  try {
+    const v = JSON.parse(localStorage.getItem(claimsKey(eventId, meKey)) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+function newClaimToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function useWishlistClaims(eventId, meKey) {
+  const [loaded, setLoaded] = useState(null); // { me, claimed: { [target]: [wishId] } }
+  const [failed, setFailed] = useState(false);
+  const [tokens, setTokens] = useState({});
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState(null); // { key, message }
+  const latest = useRef(0); // only the newest read counts
+
+  const refresh = useCallback(async () => {
+    const n = ++latest.current;
+    if (!meKey) return;
+    try {
+      const r = await fetch(`/api/wishlist-claim?eventId=${encodeURIComponent(eventId)}&me=${encodeURIComponent(meKey)}`);
+      const d = await r.json();
+      if (!r.ok || !d.claimed) throw new Error(d.error || `HTTP ${r.status}`);
+      if (n !== latest.current) return;
+      setLoaded({ me: meKey, claimed: d.claimed });
+      setFailed(false);
+    } catch {
+      if (n === latest.current) setFailed(true);
+    }
+  }, [eventId, meKey]);
+
+  useEffect(() => {
+    setTokens(meKey ? loadClaimTokens(eventId, meKey) : {});
+    setError(null);
+    setFailed(false);
+    refresh();
+    const onShow = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [eventId, meKey, refresh]);
+
+  function keepToken(target, wishId, token) {
+    const next = { ...tokens, [target]: { ...tokens[target], [wishId]: token } };
+    if (!token) delete next[target][wishId];
+    setTokens(next);
+    try { localStorage.setItem(claimsKey(eventId, meKey), JSON.stringify(next)); } catch { /* private window: kept until it closes */ }
+  }
+
+  async function setClaimed(target, wishId, on) {
+    if (busyId || !meKey) return;
+    setBusyId(wishId);
+    setError(null);
+    try {
+      const token = tokens[target]?.[wishId] || newClaimToken();
+      // Kept before asking, so a claim whose answer gets lost can still be undone.
+      if (on) keepToken(target, wishId, token);
+      const r = await fetch('/api/wishlist-claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(on ? { eventId, me: meKey, target, wishId, token, on: true } : { token, on: false }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (on && r.status >= 400 && r.status < 500) keepToken(target, wishId, null);
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      if (!on) keepToken(target, wishId, null);
+    } catch (err) {
+      setError({ key: target, message: err.message || 'That didn’t work — try again.' });
+    }
+    await refresh();
+    setBusyId(null);
+  }
+
+  /** What to show on one person's list, or null until the server has answered. */
+  function forList(target) {
+    if (!loaded || loaded.me !== meKey) return null;
+    const claimed = new Set(loaded.claimed[target] || []);
+    return {
+      claimed,
+      mine: new Set(Object.keys(tokens[target] || {}).filter((id) => claimed.has(id))),
+      busyId,
+      setClaimed: (wishId, on) => setClaimed(target, wishId, on),
+    };
+  }
+
+  return { forList, failed, error, refresh };
 }
 
 // Following someone's list (lib/wishlistWatch.js). Which lists you follow is
@@ -291,6 +406,10 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
   const others = people.filter((p) => p.key !== meKey);
   const watch = useWishlistWatch(eventId, meKey, String(event.members?.[meKey]?.email || '').includes('@'));
   const notifyFollowers = useNotifyFollowers(eventId);
+  const claims = useWishlistClaims(eventId, meKey);
+  // Signed in, your own list says nothing about claims even while the page is
+  // open under somebody else's name.
+  const accountKey = whoAmI(people, [user?.uid, memberKeyByEmail(event, user?.email)]);
 
   function pick(key) {
     setChosen(key);
@@ -340,6 +459,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
   }
 
   function toggle(key) {
+    if (!open.has(key)) claims.refresh();
     setOpen((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
@@ -421,7 +541,7 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
       {others.length > 0 && (
         <section>
           <h2 className={styles.sectionTitle}>Under the tree</h2>
-          <p className={styles.sectionHint}>Everyone’s list is wrapped. Tap a present to open it.</p>
+          <p className={styles.sectionHint}>Everyone’s list is wrapped. Tap a present to open it, and claim a gift you’re getting so nobody doubles up. Other guests see that it’s claimed, never by whom — and the person whose list it is isn’t shown claims at all.</p>
           <div className={styles.presents}>
             {others.map((p, i) => {
               const wrap = styles[`wrap${(i % 5) + 1}`];
@@ -455,7 +575,16 @@ function Wishlists({ event, eventId, user, linkedMe = null }) {
                   {me && <WatchToggle person={p} watch={watch} />}
                   {p.wishes.length === 0
                     ? <p className={styles.openedEmpty}>Nothing in here yet — {p.name.split(/\s+/)[0]} hasn’t written a list.</p>
-                    : <WishItems wishes={p.wishes} />}
+                    : (
+                      <>
+                        <WishItems wishes={p.wishes} claims={p.key === accountKey ? null : claims.forList(p.key)} />
+                        {!me && <p className={styles.watchNote}>Tap your name at the top to claim a gift or see what’s taken.</p>}
+                        {me && p.key !== accountKey && claims.failed && (
+                          <p role="status" className={`${styles.status} ${styles.statusError}`} data-testid={`claims-failed-${p.key}`}>We couldn’t check which gifts are claimed. <button type="button" className={styles.linkBtn} onClick={claims.refresh}>Try again</button></p>
+                        )}
+                        {claims.error?.key === p.key && <p role="status" className={`${styles.status} ${styles.statusError}`} data-testid={`claim-error-${p.key}`}>{claims.error.message}</p>}
+                      </>
+                    )}
                 </div>
               );
             })}

@@ -402,6 +402,37 @@
   color: var(--berry-deep);
   overflow-wrap: anywhere;
 }
+/* Claiming a gift (lib/wishlistClaims.js). */
+.claim {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+}
+.claimBtn {
+  padding: 0.35rem 0.85rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--berry);
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+}
+.claimBtn:hover:not(:disabled),
+.claimBtn:focus-visible { background: var(--berry-deep); }
+.claimBtn:disabled { opacity: 0.6; cursor: default; }
+.claimBadge {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #eadfcb;
+  font-weight: 700;
+  color: #5f5142;
+}
+.claimMine { background: #dcfce7; color: #166534; }
+
 /* Following one list: emailed when it changes (lib/wishlistWatch.js). */
 .watchRow {
   display: flex;
