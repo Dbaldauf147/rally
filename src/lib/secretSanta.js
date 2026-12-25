@@ -4,8 +4,10 @@
 // one other person and receives from exactly one. Nobody can draw
 //   • themselves,
 //   • their partner — the guest they come with (`plusOneOf` on the event
-//     member, kept in step with Comes With on the Friends page), or
-//   • the person they had the last time names were drawn.
+//     member, kept in step with Comes With on the Friends page),
+//   • the person they had the last time names were drawn, or
+//   • the person they already have in another exchange on the same event this
+//     year (see below), so nobody buys for the same person twice.
 //
 // Where it is stored matters: an event doc is readable by every guest (and by
 // anonymous poll voters), so the pairs are NOT kept there. They live on the
@@ -158,14 +160,40 @@ export function standingNote(saved, history) {
   return years.length ? h[years[0]].note : '';
 }
 
-/** giverKey → Set of keys they may not draw. */
-export function buildExclusions(keys, members, lastMap = {}) {
+/**
+ * Who each guest already has this year in the event's OTHER exchanges, as
+ * giverKey → Set of receiverKeys in today's member keys. `others` is
+ * [{ name, history }], one per exchange, history being its years.
+ */
+export function picksElsewhere(others, year, members) {
+  const out = new Map();
+  for (const o of Array.isArray(others) ? others : []) {
+    const pairs = o?.history?.[year]?.pairs;
+    for (const p of Array.isArray(pairs) ? pairs : []) {
+      const g = resolvePerson(p?.giver, members);
+      const r = resolvePerson(p?.receiver, members);
+      if (!g || !r || g === r) continue;
+      if (!out.has(g)) out.set(g, new Set());
+      out.get(g).add(r);
+    }
+  }
+  return out;
+}
+
+/** The givers whose pick in this draw is somebody they also have in another exchange. */
+export function repeatedPicks(map, elsewhere) {
+  return Object.keys(map || {}).filter((g) => elsewhere.get(g)?.has(map[g]));
+}
+
+/** giverKey → Set of keys they may not draw. `elsewhere` is from picksElsewhere. */
+export function buildExclusions(keys, members, lastMap = {}, elsewhere = new Map()) {
   const partners = partnersOf(members);
   const out = new Map();
   for (const key of keys) {
     const no = new Set([key]);
     for (const p of partners.get(key) || []) no.add(p);
     if (lastMap[key]) no.add(lastMap[key]);
+    for (const r of elsewhere.get(key) || []) no.add(r);
     out.set(key, no);
   }
   return out;

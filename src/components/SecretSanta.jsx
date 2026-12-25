@@ -8,6 +8,8 @@ import {
   defaultParticipants,
   lastDraw,
   buildExclusions,
+  picksElsewhere,
+  repeatedPicks,
   drawNames,
   drawProblems,
   drawMatchesParticipants,
@@ -32,7 +34,7 @@ import { wishlistPeople, wishlistLink, wishlistPath } from '../lib/wishlist';
 // event: its own people, its own draw and history. Nobody is in one of those
 // until added — it exists because it is for only some of the guests.
 export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, friends = [], draw: extra = null, onRename, onRemove }) {
-  const { history, loadError, saveYear, savedNote, saveNote } = useSecretSantaHistory(user, eventId, extra?.id || '');
+  const { history, others, loadError, saveYear, savedNote, saveNote } = useSecretSantaHistory(user, eventId, extra?.id || '');
   const [showPairs, setShowPairs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null); // { type: 'ok' | 'error', message }
@@ -87,6 +89,13 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
   const drawCurrent = !!drawn && drawMatchesParticipants(drawn, participants);
   const problems = drawCurrent ? drawProblems(drawn, participants, exclusions) : [];
   const sentMap = record?.sent || {};
+  // Who each person already has in the event's other exchanges this year. A
+  // new draw always avoids them. A saved draw that repeats one (drawn before
+  // this rule, or edited) can't be emailed — unless its emails have started
+  // going out, when it's the other exchange that should be drawn again.
+  const elsewhere = useMemo(() => picksElsewhere(others, year, members), [others, year, members]);
+  const repeats = drawCurrent ? repeatedPicks(drawn, elsewhere) : [];
+  const otherNames = others.map((o) => `“${o.name}”`).join(' or ');
   // The note is the exchange's standing one, not this year's alone, so it
   // shows up again next year until it is changed (lib/secretSanta.js).
   const savedStanding = standingNote(savedNote, history);
@@ -161,8 +170,13 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
   function draw() {
     if (drawCurrent && Object.keys(sentMap).length > 0
       && !window.confirm('Names have already been emailed. Drawing again changes who has whom — everyone would need a new email. Draw again?')) return;
-    const map = drawNames(participants, exclusions);
+    const map = drawNames(participants, buildExclusions(participants, members, last.map, elsewhere));
     if (!map) {
+      // Would it fit but for the other exchanges? Then they are what to change.
+      if (drawNames(participants, exclusions)) {
+        setStatus({ type: 'error', message: `No draw fits without giving somebody the same person they have in ${otherNames}. Draw that one again and then this one, or add someone here. Drawing the smallest group first works best.` });
+        return;
+      }
       setStatus({ type: 'error', message: 'No draw fits the rules with this group — with so few people, partners and last year’s picks rule everyone out. Add someone, or clear a “last year” pick.' });
       return;
     }
@@ -211,7 +225,8 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
   const unsent = participants.filter((k) => members[k]?.email && !sentMap[k]);
   const sentCount = participants.filter((k) => sentMap[k]).length;
   // Emailing is possible once there is a draw that fits the people and the rules.
-  const canSend = drawCurrent && problems.length === 0;
+  const repeatsBlock = repeats.length > 0 && sentCount === 0;
+  const canSend = drawCurrent && problems.length === 0 && !repeatsBlock;
 
   return (
     <div data-testid={extra ? `secret-santa-${extra.id}` : 'secret-santa'} style={box}>
@@ -226,7 +241,9 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
       </div>
       <p style={hint}>
         {extra ? 'A separate draw on this event — add the people it is for. ' : ''}
-        Nobody draws themselves, their partner (the guest they come with), or the person they had last time.
+        Nobody draws themselves, their partner (the guest they come with), {others.length > 0
+          ? `the person they had last time, or anyone they already have in ${otherNames} this year.`
+          : 'or the person they had last time.'}{' '}
         Guests can’t see the draw.
       </p>
       {!extra && <WishlistShare event={event} eventId={eventId} />}
@@ -383,10 +400,12 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
             </>
           ) : (
             <>
-              <div data-testid="ss-drawn" style={{ fontSize: '0.84rem', fontWeight: 600, color: problems.length ? '#B91C1C' : '#166534', marginBottom: '0.5rem' }}>
+              <div data-testid="ss-drawn" style={{ fontSize: '0.84rem', fontWeight: 600, color: problems.length || repeats.length ? '#B91C1C' : '#166534', marginBottom: '0.5rem' }}>
                 {problems.length
                   ? `⚠ ${problems.length} pick${problems.length === 1 ? '' : 's'} in this draw now break${problems.length === 1 ? 's' : ''} a rule (a partner or “last time” changed) — draw again.`
-                  : `✓ Names drawn for ${participants.length} people — every rule checked.`}
+                  : repeats.length
+                    ? `⚠ ${repeats.length} ${repeats.length === 1 ? 'person has' : 'people have'} the same person here as in ${otherNames} — ${repeatsBlock ? 'draw again.' : 'this draw has already been emailed, so draw the other one again if it hasn’t been.'}`
+                    : `✓ Names drawn for ${participants.length} people — every rule checked.`}
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
@@ -411,7 +430,7 @@ export function SecretSanta({ event, eventId, user, year, date, onOpenHistory, f
                 />
               </label>
 
-              {problems.length === 0 && (
+              {canSend && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   {unsent.length > 0 ? (
                     <button type="button" onClick={() => send(sentCount > 0 ? unsent : null)} disabled={busy} data-testid="ss-send" style={primary(busy)}>

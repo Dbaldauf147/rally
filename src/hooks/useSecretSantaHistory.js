@@ -10,9 +10,11 @@ import { drawStoreKey, cleanDraws } from '../lib/secretSanta';
 // An event can hold more than one exchange. `drawId` picks which one's years
 // to read and write: '' is the event's main one, anything else an extra one
 // from `draws`, the list of the event's extra exchanges ({ id, name }).
+// `others` is every exchange on the event except that one, as { name, history }.
 export function useSecretSantaHistory(user, eventId, drawId = '') {
   const [history, setHistory] = useState(null);
   const [draws, setDraws] = useState([]);
+  const [others, setOthers] = useState([]);
   const [loadError, setLoadError] = useState('');
   // The exchange's standing email note (lib/secretSanta.js): a string once
   // saved, null before that.
@@ -26,7 +28,11 @@ export function useSecretSantaHistory(user, eventId, drawId = '') {
       (snap) => {
         const data = snap.exists() ? snap.data() : {};
         setHistory(data.secretSanta?.[storeKey] || {});
-        setDraws(cleanDraws(data.secretSantaDraws?.[eventId]));
+        const list = cleanDraws(data.secretSantaDraws?.[eventId]);
+        setDraws(list);
+        setOthers([{ id: '', name: 'Secret Santa' }, ...list]
+          .filter((d) => drawStoreKey(eventId, d.id) !== storeKey)
+          .map((d) => ({ name: d.name, history: data.secretSanta?.[drawStoreKey(eventId, d.id)] || {} })));
         const n = data.secretSantaNotes?.[storeKey];
         setSavedNote(typeof n === 'string' ? n : null);
       },
@@ -71,5 +77,5 @@ export function useSecretSantaHistory(user, eventId, drawId = '') {
       new FieldPath('secretSantaNotes', key), deleteField());
   }
 
-  return { history, loadError, saveYear, savedNote, saveNote, draws, saveDraws, removeDraw };
+  return { history, loadError, saveYear, savedNote, saveNote, draws, others, saveDraws, removeDraw };
 }
