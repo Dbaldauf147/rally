@@ -3,6 +3,7 @@ import {
   looksLikeGiftExchange, secretSantaEnabled, resolvePerson, partnersOf, defaultParticipants, lastDraw,
   buildExclusions, drawNames, drawProblems, drawMatchesParticipants, planSecretSantaSend,
   drawStoreKey, cleanDraws, cleanDrawName, exchangeTitle, MAX_EXTRA_DRAWS, standingNote,
+  picksElsewhere, repeatedPicks,
 } from './secretSanta';
 import { secretSantaEmail } from './secretSantaEmail';
 import { encodeReveal, decodeReveal, revealLink } from './secretSantaLink';
@@ -277,6 +278,36 @@ describe('more than one exchange on an event', () => {
     expect(exchangeTitle('Family Christmas', '')).toBe('Family Christmas');
     expect(exchangeTitle('Family Christmas', undefined)).toBe('Family Christmas');
     expect(exchangeTitle('', 'Sibs Secret Santa')).toBe('Sibs Secret Santa');
+  });
+});
+
+describe('not drawing the same person in two exchanges', () => {
+  const pair = (g, r) => ({ giver: { key: g }, receiver: { key: r } });
+  const people = { a: { name: 'A' }, b: { name: 'B', email: 'b@x.com' }, c: { name: 'C' }, d: { name: 'D' } };
+  const keys = Object.keys(people);
+
+  it('collects this year’s picks from every other exchange, in current keys', () => {
+    const got = picksElsewhere([
+      { name: 'Main', history: { 2025: { pairs: [pair('a', 'd')] }, 2026: { pairs: [pair('a', 'b'), pair('gone', 'a')] } } },
+      { name: 'Cousins', history: { 2026: { pairs: [pair('a', 'c'), { giver: { key: 'old', email: 'B@x.com' }, receiver: { key: 'a' } }] } } },
+      { name: 'Undrawn', history: { 2026: { out: [] } } },
+    ], 2026, people);
+    expect([...got.get('a')]).toEqual(['b', 'c']);
+    expect([...got.get('b')]).toEqual(['a']);
+    expect(got.size).toBe(2);
+    expect(picksElsewhere(undefined, 2026, people).size).toBe(0);
+  });
+
+  it('never repeats a pick, whichever is drawn second', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const first = drawNames(keys, buildExclusions(keys, people), rngFrom(seed));
+      const saved = Object.entries(first).map(([g, r]) => pair(g, r));
+      const elsewhere = picksElsewhere([{ name: 'Main', history: { 2026: { pairs: saved } } }], 2026, people);
+      const second = drawNames(keys, buildExclusions(keys, people, {}, elsewhere), rngFrom(seed + 1000));
+      expect(drawMatchesParticipants(second, keys), `seed ${seed}`).toBe(true);
+      expect(repeatedPicks(second, elsewhere), `seed ${seed}`).toEqual([]);
+      expect(repeatedPicks(first, elsewhere).sort()).toEqual(keys);
+    }
   });
 });
 
