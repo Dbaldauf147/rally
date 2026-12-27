@@ -142,10 +142,10 @@ describe('gift status', () => {
 
   it('reads one event-year, tidied', () => {
     const saved = { e1: { 2026: { 'pick:main': { got: true, wrapped: true, gift: '  Bourbon ' }, 'person:x': 'junk' }, 2025: { 'pick:main': { got: true } } } };
-    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, wrapped: true, gift: 'Bourbon', arrivesFrom: '', arrivesTo: '' }, 'person:x': { got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' } });
+    expect(giftStatusFor(saved, 'e1', 2026)).toEqual({ 'pick:main': { got: true, wrapped: true, card: '', gift: 'Bourbon', arrivesFrom: '', arrivesTo: '' }, 'person:x': { got: false, wrapped: false, card: '', gift: '', arrivesFrom: '', arrivesTo: '' } });
     expect(giftStatusFor(saved, 'e1', 2024)).toEqual({});
     expect(giftStatusFor(null, 'e1', 2026)).toEqual({});
-    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, wrapped: false, gift: 'x'.repeat(300), arrivesFrom: '', arrivesTo: '' });
+    expect(cleanGiftEntry({ got: 'yes', gift: 'x'.repeat(400) })).toEqual({ got: false, wrapped: false, card: '', gift: 'x'.repeat(300), arrivesFrom: '', arrivesTo: '' });
   });
 
   it('counts the ticked rows among the ones on the list', () => {
@@ -166,6 +166,13 @@ describe('gift status', () => {
     expect(giftArrivesText({})).toBe('');
   });
 
+  it('keeps whether a card is needed: yes, no, or not decided', () => {
+    expect(cleanGiftEntry({ card: 'yes' }).card).toBe('yes');
+    expect(cleanGiftEntry({ card: 'no' }).card).toBe('no');
+    expect(cleanGiftEntry({}).card).toBe('');
+    expect(cleanGiftEntry({ card: true }).card).toBe('');
+    expect(giftRowState({ card: 'yes' })).toBe('');
+  });
   it('counts the wrapped rows, and colours a row by its two ticks', () => {
     const status = { a: { got: true, wrapped: true }, b: { got: true }, gone: { wrapped: true } };
     expect(giftsWrapped(status, ['a', 'b', 'c'])).toBe(1);
