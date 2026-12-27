@@ -187,8 +187,9 @@ export function addGenericIdea(saved, raw) {
 }
 
 // What the owner has bought, kept per event and per year on their user doc:
-//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, wrapped, gift, arrivesFrom, arrivesTo } } } }
+//   giftStatus: { [eventId]: { [year]: { [rowKey]: { got, wrapped, card, gift, arrivesFrom, arrivesTo } } } }
 // `got` is the tick ("bought it"), `wrapped` the second tick ("wrapped it"),
+// `card` whether they need a card too ('yes', 'no' or '' for not decided),
 // `gift` what they got, in their own words, and `arrivesFrom` / `arrivesTo`
 // when it should turn up ('YYYY-MM-DD'; a single day has no `arrivesTo`).
 // A Secret Santa pick is keyed by its draw, not by who was drawn, so the row
@@ -224,12 +225,16 @@ export function cleanArrives(from, to) {
   return { arrivesFrom: a, arrivesTo: b };
 }
 
-/** One saved entry, tidied: { got, wrapped, gift, arrivesFrom, arrivesTo }. */
+/** Whether a card is needed: 'yes', 'no', or '' when not decided. */
+export const cleanCard = (v) => (v === 'yes' || v === 'no' ? v : '');
+
+/** One saved entry, tidied: { got, wrapped, card, gift, arrivesFrom, arrivesTo }. */
 export function cleanGiftEntry(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   return {
     got: o.got === true,
     wrapped: o.wrapped === true,
+    card: cleanCard(o.card),
     gift: String(o.gift ?? '').trim().slice(0, GIFT_TEXT_MAX),
     ...cleanArrives(o.arrivesFrom, o.arrivesTo),
   };

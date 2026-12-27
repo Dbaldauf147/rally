@@ -6,7 +6,7 @@ import { API_BASE } from '../native';
 import { useSecretSantaHistory } from '../hooks/useSecretSantaHistory';
 import {
   giftPeople, extraGiftPeople, isAlwaysGiftPerson, giftRelation, findFriend, taggedFriend, giftLinkKey,
-  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, giftsWrapped, giftRowState, GIFT_ROW_COLORS, sortGiftRows, cleanArrives, cleanGiftEmail, GIFT_EMAIL_MAX_PHASES,
+  giftFriendLinks, giftIdeasOf, myPick, linkify, giftRowKey, giftStatusFor, giftsBought, giftsWrapped, giftRowState, GIFT_ROW_COLORS, sortGiftRows, cleanArrives, cleanCard, cleanGiftEmail, GIFT_EMAIL_MAX_PHASES,
 } from '../lib/gifts';
 import { WEEKDAYS, MONTHS, giftEmailScheduleText } from '../lib/giftEmail';
 import { FriendsPage } from './FriendsPage';
@@ -25,7 +25,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [links, setLinks] = useState({}); // name → Friends contact, tagged by hand
-  const [status, setStatus] = useState({}); // rowKey → { got, wrapped, gift, arrivesFrom, arrivesTo }, this event and year
+  const [status, setStatus] = useState({}); // rowKey → { got, wrapped, card, gift, arrivesFrom, arrivesTo }, this event and year
   const [emailCfg, setEmailCfg] = useState(null);
   const [drawPicks, setDrawPicks] = useState({}); // drawId → { loaded, pick } for each extra draw
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
@@ -68,13 +68,13 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
   // One row's tick and note. Only that row's entry is written.
   async function saveEntry(key, patch) {
     if (!key) return;
-    const merged = { got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '', ...status[key], ...patch };
+    const merged = { got: false, wrapped: false, card: '', gift: '', arrivesFrom: '', arrivesTo: '', ...status[key], ...patch };
     const next = { ...merged, ...cleanArrives(merged.arrivesFrom, merged.arrivesTo) };
     setStatus((s) => ({ ...s, [key]: next }));
     const y = String(year);
     await setDoc(
       doc(db, 'users', user.uid),
-      { giftStatus: { [eventId]: { [y]: { [key]: { got: next.got === true, wrapped: next.wrapped === true, gift: String(next.gift || '').trim().slice(0, 300), arrivesFrom: next.arrivesFrom, arrivesTo: next.arrivesTo } } } } },
+      { giftStatus: { [eventId]: { [y]: { [key]: { got: next.got === true, wrapped: next.wrapped === true, card: cleanCard(next.card), gift: String(next.gift || '').trim().slice(0, 300), arrivesFrom: next.arrivesFrom, arrivesTo: next.arrivesTo } } } } },
       { mergeFields: [new FieldPath('giftStatus', eventId, y, key)] },
     );
   }
@@ -122,7 +122,7 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
     <div data-testid="gifts-tab" style={{ maxWidth: '900px' }}>
       <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.05rem', fontWeight: 700, color: '#991B1B' }}>🎁 {firstName ? `${firstName}’s` : 'My'} Gifts</h3>
       <p style={hint}>
-        Everyone you’re buying for in {year}. Tick someone off once you’ve got their gift and note what it was, add when it arrives (a day, or a range), then tick Wrapped once it’s wrapped — one tick turns the row yellow, both green. Tap a name for the gift ideas saved on the Friends page. Only you can see this page.
+        Everyone you’re buying for in {year}. Tick someone off once you’ve got their gift and note what it was, add when it arrives (a day, or a range), then tick Wrapped once it’s wrapped — one tick turns the row yellow, both green. Under Card, say whether they need a card too. Tap a name for the gift ideas saved on the Friends page. Only you can see this page.
       </p>
       {loadError && <p style={{ ...hint, color: '#B91C1C' }}>Couldn’t load your Secret Santa picks: {loadError}</p>}
 
@@ -130,14 +130,15 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
         {got} of {keys.length} bought · {wrapped} wrapped{got === keys.length && wrapped === keys.length ? ' — all done! 🎉' : ''}
       </div>
 
-      {/* Five columns don't fit a phone: there the table keeps its width and
+      {/* Six columns don't fit a phone: there the table keeps its width and
           scrolls sideways rather than squeezing "What I got" to nothing. */}
       <div data-testid="gift-table-wrap" style={{ border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', overflowX: 'auto', overflowY: 'hidden', background: '#fff' }}>
-        <table data-testid="gift-table" style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+        <table data-testid="gift-table" style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
           <colgroup>
             <col style={{ width: '3.4rem' }} />
             <col style={{ width: '4.4rem' }} />
-            <col style={{ width: '34%' }} />
+            <col style={{ width: '5rem' }} />
+            <col style={{ width: '30%' }} />
             <col />
             <col style={{ width: '9.5rem' }} />
           </colgroup>
@@ -145,13 +146,14 @@ export function GiftsTab({ event, eventId, user, friends, year }) {
             <tr>
               <th style={th}>Got it</th>
               <th style={th}>Wrapped</th>
+              <th style={th}>Card?</th>
               <th style={th}>Who</th>
               <th style={th}>What I got</th>
               <th style={th}>Arrives by</th>
             </tr>
           </thead>
           {history === null && !loadError && (
-            <tbody><tr><td colSpan={5} style={{ ...td, color: '#6B7280' }}>Loading…</td></tr></tbody>
+            <tbody><tr><td colSpan={6} style={{ ...td, color: '#6B7280' }}>Loading…</td></tr></tbody>
           )}
           {draws.map((d) => (
             <DrawPick key={d.id} draw={d} eventId={eventId} year={year} me={me} user={user} onPick={(v) => setDrawPicks((m) => (m[d.id]?.loaded === v.loaded && JSON.stringify(m[d.id]?.pick) === JSON.stringify(v.pick) ? m : { ...m, [d.id]: v }))} />
@@ -207,7 +209,7 @@ function DrawPick({ draw, eventId, year, me, user, onPick }) {
 function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, user, onRemove, status, onSave }) {
   const [open, setOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
-  const entry = status[rowKey] || { got: false, wrapped: false, gift: '', arrivesFrom: '', arrivesTo: '' };
+  const entry = status[rowKey] || { got: false, wrapped: false, card: '', gift: '', arrivesFrom: '', arrivesTo: '' };
   // What's being typed; null when not editing, so the box shows the saved
   // note (and follows it when it changes on another device).
   const [draft, setDraft] = useState(null);
@@ -253,6 +255,21 @@ function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, 
             aria-label={person ? `Wrapped the gift for ${shownName}` : 'No pick yet'}
             style={{ width: '1.15rem', height: '1.15rem', accentColor: '#15803D', cursor: person ? 'pointer' : 'default' }}
           />
+        </td>
+        <td style={{ ...td, textAlign: 'center' }}>
+          {person && (
+            <select
+              data-testid="gift-card"
+              value={entry.card || ''}
+              onChange={(e) => save({ card: e.target.value })}
+              aria-label={`Does ${shownName} need a card?`}
+              style={{ ...input, width: '100%', boxSizing: 'border-box', padding: '0.35rem 0.2rem', color: entry.card ? undefined : '#9CA3AF' }}
+            >
+              <option value="">—</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          )}
         </td>
         <td style={td}>
           {person ? (
@@ -336,7 +353,7 @@ function GiftRow({ testid, rowKey, label, person, empty, friends, links, onTag, 
       </tr>
       {person && open && (
         <tr>
-          <td colSpan={5} style={{ ...td, background: '#FFFBFB', paddingTop: '0.5rem' }}>
+          <td colSpan={6} style={{ ...td, background: '#FFFBFB', paddingTop: '0.5rem' }}>
             <PersonDetails person={person} friend={friend} ideas={ideas} friends={friends} links={links} onTag={onTag} user={user} onRemove={onRemove} />
           </td>
         </tr>
