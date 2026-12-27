@@ -207,7 +207,7 @@ export function DashboardPage() {
     if (e.stage !== 'finalized') return false;
     const d = e.date?.toDate?.() || new Date(e.date);
     return d < today;
-  });
+  }).sort((a, b) => (b.date?.toDate?.() || new Date(b.date)) - (a.date?.toDate?.() || new Date(a.date))); // newest first
   const bookedEvents = finalizedEvents.filter(e => e.travelBooked);
   const itineraryCompletedEvents = finalizedEvents.filter(e => e.itineraryComplete && !e.travelBooked);
   const unbookedFinalizedEvents = finalizedEvents.filter(e => !e.itineraryComplete && !e.travelBooked);
