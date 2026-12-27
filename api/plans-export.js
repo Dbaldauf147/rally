@@ -2,9 +2,15 @@
 // app (Prep Day's Week Plan) can pull them in. Auth is a shared secret passed
 // as ?key= and matched against PLANS_EXPORT_KEY. Mirrors the per-user event
 // query used by weekly-digest.js / check-reminders.js.
+//
+// Also returns `holidaysByDay` ({ 'YYYY-MM-DD': ['Christmas Day'] }): the
+// Holidays page's list, the ones ticked "Cal", as the Plans page draws them.
+// The list lives in the browser, so this reads the copy the Plans page saves
+// through api/plans-settings.js, and the built-in list if there isn't one.
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { holidayMap } from '../lib/plansGrid.js';
 
 if (!getApps().length) {
   const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
@@ -18,6 +24,18 @@ const DEFAULT_EMAIL = 'baldaufdan@gmail.com';
 // Local YYYY-MM-DD (matches the frontend's toDateStr — avoids UTC shifting).
 function toDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// A failed read costs the holidays, never the events beside them.
+async function readHolidays(db, uid, winStart, winEnd, startStr, endStr) {
+  try {
+    const snap = await db.doc(`plansCalendarTokens/${uid}`).get();
+    const map = holidayMap(snap.exists ? snap.data().holidays : null, winStart, winEnd);
+    return Object.fromEntries(Object.entries(map).filter(([ds]) => ds >= startStr && ds <= endStr));
+  } catch (err) {
+    console.error('[plans-export] holidays unavailable', err);
+    return {};
+  }
 }
 
 export default async function handler(req, res) {
@@ -65,10 +83,11 @@ export default async function handler(req, res) {
 
   try {
     const eventsCol = db.collection('events');
-    const [createdSnap, memberSnap, emailSnap] = await Promise.all([
+    const [createdSnap, memberSnap, emailSnap, holidaysByDay] = await Promise.all([
       eventsCol.where('createdBy', '==', ownerUid).get(),
       eventsCol.where('memberUids', 'array-contains', ownerUid).get(),
       eventsCol.where('memberUids', 'array-contains', emailKey).get(),
+      readHolidays(db, ownerUid, winStart, winEnd, startStr, endStr),
     ]);
     const eventsById = new Map();
     for (const snap of [createdSnap, memberSnap, emailSnap]) {
@@ -102,7 +121,7 @@ export default async function handler(req, res) {
       }
     }
 
-    return res.status(200).json({ eventsByDay });
+    return res.status(200).json({ eventsByDay, holidaysByDay });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
