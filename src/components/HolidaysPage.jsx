@@ -19,6 +19,7 @@ const KIND_OPTIONS = [
   { value: 'interval', label: 'Every so many days, weeks, months or years' },
   { value: 'relative', label: 'Around another holiday' },
   { value: 'easter', label: 'Around Easter' },
+  { value: 'hanukkah', label: 'Around Hanukkah' },
   { value: 'once', label: 'Just once' },
 ];
 
@@ -234,7 +235,7 @@ export function HolidaysPage() {
   const r = draft.rule;
   const kind = r.kind;
   const showMonths = kind === 'date' || kind === 'weekday';
-  const showYearCycle = kind === 'date' || kind === 'weekday' || kind === 'easter' || kind === 'relative';
+  const showYearCycle = kind === 'date' || kind === 'weekday' || kind === 'easter' || kind === 'hanukkah' || kind === 'relative';
   const baseChoices = holidays.filter((h) => h.id !== draft.id);
 
   const weekdaySelect = (value, onChange, label) => (
@@ -459,6 +460,9 @@ export function HolidaysPage() {
             )}
             {kind === 'easter' && (
               <span className={styles.monthHint}>Easter Sunday — set how many days before or after under “Shift” (Good Friday is 2 days earlier)</span>
+            )}
+            {kind === 'hanukkah' && (
+              <span className={styles.monthHint}>The evening of the first candle — set it to last 8 days for all eight nights</span>
             )}
             {kind === 'once' && (
               <DateField className={styles.addDate} value={r.date} onChange={(e) => setRule({ date: e.target.value })} ariaLabel="Date" />

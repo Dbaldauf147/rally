@@ -36,7 +36,9 @@ describe('built-in holidays', () => {
       '2027-01-01', '2027-01-18', '2027-03-17', '2027-05-09',
       '2027-05-29', '2027-05-30', '2027-05-31', '2027-06-20', '2027-07-04',
       '2027-09-04', '2027-09-05', '2027-09-06', '2027-09-18', '2027-09-19',
-      '2027-10-31', '2027-11-25', '2027-11-26', '2027-12-24', '2027-12-25', '2027-12-31',
+      '2027-10-31', '2027-11-25', '2027-11-26',
+      // Christmas Eve to New Year's Eve: Hanukkah's eight nights in 2027.
+      '2027-12-24', '2027-12-25', '2027-12-26', '2027-12-27', '2027-12-28', '2027-12-29', '2027-12-30', '2027-12-31',
     ]);
     expect(getHolidayMap([2027])['2027-05-29']).toEqual(['Memorial Day']);
   });
@@ -84,8 +86,8 @@ describe('storage', () => {
     const old = JSON.stringify([{ id: 'h-9-9', name: 'Fest', date: '2026-04-02', timeOff: true }]);
     ls.setItem('rally.holidays.v1', old);
     ls.setItem('rally.holidays.seed.v3', '1');
-    expect(loadHolidays().map((h) => h.name)).toEqual(['Fest']);
-    expect(JSON.parse(ls.data[STORAGE_KEY])).toHaveLength(1);
+    expect(loadHolidays().map((h) => h.name)).toEqual(['Fest', 'Hanukkah']);
+    expect(JSON.parse(ls.data[STORAGE_KEY])).toHaveLength(2);
     expect(ls.data['rally.holidays.v1']).toBe(old);
   });
   it('feeds saved holidays to the calendars, minus the ones unticked', () => {
@@ -99,6 +101,22 @@ describe('storage', () => {
     expect(getHolidaysForYear(2026)).toHaveLength(26);
     // Features keyed to a named built-in are unaffected by the saved list.
     expect(getDefaultHolidaysForYear(2026).some((h) => h.name === "Mother's Day")).toBe(true);
+  });
+  it('adds Hanukkah once to a list saved before it was built in', () => {
+    const old = [{ id: 'a', name: 'Fest', note: 'mine', rule: { kind: 'date', months: [4], day: 2 } }];
+    ls.setItem(STORAGE_KEY, JSON.stringify(old));
+    expect(loadHolidays().map((h) => h.name)).toEqual(['Fest', 'Hanukkah']);
+    expect(loadHolidays()[0].note).toBe('mine');
+    // Removed by hand: it stays gone.
+    saveHolidays(loadHolidays().filter((h) => h.id !== 'h-hanukkah'));
+    expect(loadHolidays().map((h) => h.name)).toEqual(['Fest']);
+  });
+  it('leaves a hand-added Hanukkah alone, however it is spelled', () => {
+    for (const name of ['Hanukkah', 'Chanukah', 'hannukah starts', 'Hanukah']) {
+      ls = fakeStorage({ [STORAGE_KEY]: JSON.stringify([{ id: 'a', name, rule: { kind: 'date', months: [12], day: 4 } }]) });
+      vi.stubGlobal('localStorage', ls);
+      expect(loadHolidays().map((h) => h.name)).toEqual([name]);
+    }
   });
   it('survives corrupt storage', () => {
     ls.setItem(STORAGE_KEY, '{nope');
