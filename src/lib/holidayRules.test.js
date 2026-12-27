@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   occurrencesForYear, occurrencesInRange, nextOccurrences, describeRule,
-  normalizeRule, ruleProblem, easterSunday, toIso,
+  normalizeRule, ruleProblem, easterSunday, hanukkahFirstNight, toIso,
 } from './holidayRules';
 
 const h = (rule, id = 'x', name = 'X') => ({ id, name, rule });
@@ -86,6 +86,27 @@ describe('easter and relative rules', () => {
     expect(occurrencesForYear(h({ kind: 'relative', baseId: 'gone' }), 2026, [])).toEqual([]);
     expect(ruleProblem({ kind: 'relative', baseId: 'b' }, [a, b], 'a')).toMatch(/depends on this one/);
     expect(ruleProblem({ kind: 'relative', baseId: 'gone' }, [a, b], 'a')).toMatch(/no longer exists/);
+  });
+});
+
+describe('hanukkah rules', () => {
+  it('starts the evening of the first candle', () => {
+    expect([2024, 2025, 2026, 2027, 2028].map((y) => toIso(hanukkahFirstNight(y))))
+      .toEqual(['2024-12-25', '2025-12-14', '2026-12-04', '2027-12-24', '2028-12-12']);
+  });
+  it('agrees with the Hebrew calendar for 1950-2100: the next day is 25 Kislev', () => {
+    const fmt = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long' });
+    for (let y = 1950; y <= 2100; y++) {
+      const d = hanukkahFirstNight(y);
+      const parts = fmt.formatToParts(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12));
+      const get = (t) => parts.find((p) => p.type === t).value;
+      expect(`${y} ${get('day')} ${get('month')}`).toBe(`${y} 25 Kislev`);
+    }
+  });
+  it('runs eight nights, over New Year when it is late', () => {
+    const rule = { kind: 'hanukkah', durationDays: 8 };
+    expect(occurrencesForYear(h(rule), 2026)[0]).toMatchObject({ start: '2026-12-04', end: '2026-12-11' });
+    expect(describeRule(rule)).toBe('The first night of Hanukkah, for 8 days');
   });
 });
 

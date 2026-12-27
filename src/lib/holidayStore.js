@@ -15,6 +15,9 @@ export const STORAGE_KEY = 'rally.holidays.v2';
 const LEGACY_KEY = 'rally.holidays.v1';
 const LEGACY_SEED_FLAG = 'rally.holidays.seed.v3';
 const LEGACY_YEAR = 2026;
+// Set once a saved list has been offered the built-ins added after it was saved
+// (ADDED_LATER), so one that is then removed stays removed.
+const ADDED_FLAG = 'rally.holidays.added.hanukkah';
 
 const on = (month, day) => ({ kind: 'date', months: [month], day });
 const nth = (month, weekday, n, extra = {}) => ({ kind: 'weekday', months: [month], weekday, nth: n, ...extra });
@@ -42,10 +45,16 @@ const DEFS = [
   { id: 'h-2026-veterans', name: 'Veterans Day', timeOff: true, calendar: false, rule: on(11, 11) },
   { id: 'h-2026-thanksgiving', name: 'Thanksgiving Day', timeOff: true, calendar: true, rule: nth(11, 4, 4) },
   { id: 'h-day-after-thanksgiving', name: 'Day after Thanksgiving', timeOff: true, calendar: true, rule: nth(11, 4, 4, { offsetDays: 1 }) },
+  // Eight nights, from the evening the first candle is lit.
+  { id: 'h-hanukkah', name: 'Hanukkah', timeOff: false, calendar: true, rule: { kind: 'hanukkah', durationDays: 8 } },
   { id: 'h-christmas-eve', name: 'Christmas Eve', timeOff: true, calendar: true, rule: on(12, 24) },
   { id: 'h-2026-christmas', name: 'Christmas Day', timeOff: true, calendar: true, rule: on(12, 25) },
   { id: 'h-newyears-eve', name: "New Year's Eve", timeOff: true, calendar: true, rule: on(12, 31) },
 ];
+
+// Built-ins newer than the lists people have already saved, with the names one
+// may have been added under by hand.
+const ADDED_LATER = [{ id: 'h-hanukkah', name: /\bc?hann?uk+ah?\b/i }];
 
 export function defaultHolidays() {
   return DEFS.map((d) => ({ ...d, rule: normalizeRule(d.rule), note: '' }));
@@ -71,6 +80,12 @@ export function makeHolidayId() {
 export function missingDefaults(list) {
   const have = new Set(list.map((h) => h.id));
   return defaultHolidays().filter((h) => !have.has(h.id));
+}
+
+// `list` plus any later built-in it doesn't have, by id or by name.
+export function withLaterBuiltIns(list) {
+  const add = ADDED_LATER.filter((a) => !list.some((h) => h.id === a.id || a.name.test(h.name || '')));
+  return add.length ? [...list, ...defaultHolidays().filter((d) => add.some((a) => a.id === d.id))] : list;
 }
 
 // Turns the old fixed-date list into cadences. A built-in still on its own
@@ -123,6 +138,11 @@ export function loadHolidays() {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const list = parsed.map(normalizeHoliday);
+        if (!ls.getItem(ADDED_FLAG)) {
+          const topped = withLaterBuiltIns(list);
+          saveHolidays(topped);
+          return topped;
+        }
         cache = { raw, list };
         return list;
       }
@@ -132,7 +152,7 @@ export function loadHolidays() {
       const legacy = JSON.parse(legacyRaw);
       if (Array.isArray(legacy)) {
         // The old key is left in place, untouched.
-        const list = migrateLegacy(legacy, { backfill: !ls.getItem(LEGACY_SEED_FLAG) });
+        const list = withLaterBuiltIns(migrateLegacy(legacy, { backfill: !ls.getItem(LEGACY_SEED_FLAG) }));
         saveHolidays(list);
         return list;
       }
@@ -146,5 +166,7 @@ export function saveHolidays(list) {
   if (!ls) return;
   try {
     ls.setItem(STORAGE_KEY, JSON.stringify(list));
+    // Any list saved from here on came through loadHolidays, so it has had them.
+    ls.setItem(ADDED_FLAG, '1');
   } catch { /* storage full or blocked — the page still works for this visit */ }
 }

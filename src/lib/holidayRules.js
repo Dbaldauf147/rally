@@ -19,6 +19,7 @@
      weekday   { months, weekday: 0-6 (Sun-Sat), nth: 1-5 | -1 (last) }
      interval  { anchor: 'YYYY-MM-DD', every: N, unit: 'day'|'week'|'month'|'year' }
      easter    { }                       Western Easter Sunday
+     hanukkah  { }                       the evening of its first candle
      relative  { baseId }                wherever another holiday falls
      once      { date: 'YYYY-MM-DD' }
 
@@ -26,7 +27,7 @@
 
 export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const RULE_KINDS = ['date', 'weekday', 'interval', 'relative', 'easter', 'once'];
+export const RULE_KINDS = ['date', 'weekday', 'interval', 'relative', 'easter', 'hanukkah', 'once'];
 export const INTERVAL_UNITS = ['day', 'week', 'month', 'year'];
 export const ADJUST_TYPES = ['none', 'nearestWeekday', 'nextMonday', 'previousFriday', 'weekdayOnOrAfter', 'weekdayOnOrBefore', 'weekdayNearest'];
 
@@ -82,6 +83,32 @@ export function easterSunday(year) {
   const month = Math.floor((h + l - 7 * m + 114) / 31);
   const day = ((h + l - 7 * m + 114) % 31) + 1;
   return new Date(year, month - 1, day);
+}
+
+// Days from the Hebrew calendar's epoch to Rosh Hashanah of Hebrew year `hy`:
+// the mean new moon, plus the postponements that keep it off certain weekdays.
+function hebrewNewYearDays(hy) {
+  const elapsed = (y) => {
+    const months = Math.floor((235 * y - 234) / 19);
+    const parts = 12084 + 13753 * months;
+    const day = 29 * months + Math.floor(parts / 25920);
+    return (3 * (day + 1)) % 7 < 3 ? day + 1 : day;
+  };
+  const [prev, cur, next] = [elapsed(hy - 1), elapsed(hy), elapsed(hy + 1)];
+  if (next - cur === 356) return cur + 2;
+  return cur - prev === 382 ? cur + 1 : cur;
+}
+
+// The evening the first Hanukkah candle is lit in a Gregorian year: the night
+// before 25 Kislev, since a Hebrew day starts at sundown.
+export function hanukkahFirstNight(year) {
+  const hy = year + 3761; // the Hebrew year that began that autumn
+  const newYear = hebrewNewYearDays(hy);
+  // Tishri has 30 days; Heshvan has 30 only in a "complete" (355/385-day) year.
+  const heshvan = (hebrewNewYearDays(hy + 1) - newYear) % 10 === 5 ? 30 : 29;
+  const kislev25 = newYear + 30 + heshvan + 24;
+  // Counted from a known date: Rosh Hashanah 5785 was October 3, 2024.
+  return addDays(new Date(2024, 9, 3), kislev25 - hebrewNewYearDays(5785) - 1);
 }
 
 // Fills in every field with a valid value, so the rest of the module (and the
@@ -202,6 +229,8 @@ function baseDates(rule, from, to, ctx) {
     }
   } else if (rule.kind === 'easter') {
     for (let y = y0; y <= y1; y++) out.push(easterSunday(y));
+  } else if (rule.kind === 'hanukkah') {
+    for (let y = y0; y <= y1; y++) out.push(hanukkahFirstNight(y));
   } else if (rule.kind === 'interval') {
     const anchor = parseIso(rule.anchor);
     if (!anchor) return out;
@@ -349,6 +378,8 @@ function describeBase(r, holidays) {
     }
     case 'easter':
       return 'Easter Sunday';
+    case 'hanukkah':
+      return 'The first night of Hanukkah';
     case 'relative': {
       const base = holidays.find((h) => h.id === r.baseId);
       return base ? `Same day as ${base.name}` : 'Follows another holiday';
