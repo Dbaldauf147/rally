@@ -13,7 +13,7 @@ export const OTHER_CODE = '';
 
 // `groups`: how the digits after the code are spaced; threes when not given.
 export const COUNTRIES = [
-  { code: '1', name: 'US / Canada' },
+  { code: '1', name: 'US/CA' },
   { code: '54', name: 'Argentina', groups: [2, 4, 4] },
   { code: '61', name: 'Australia', groups: [3, 3, 3] },
   { code: '43', name: 'Austria', groups: [3, 3, 4] },
@@ -61,7 +61,7 @@ export const COUNTRIES = [
   { code: '90', name: 'Turkey', groups: [3, 3, 4] },
   { code: '380', name: 'Ukraine', groups: [2, 3, 4] },
   { code: '971', name: 'UAE', groups: [2, 3, 4] },
-  { code: '44', name: 'United Kingdom', groups: [4, 6] },
+  { code: '44', name: 'UK', groups: [4, 6] },
   { code: '84', name: 'Vietnam', groups: [2, 3, 4] },
 ];
 const BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
