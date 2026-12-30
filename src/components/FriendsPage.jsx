@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { collection, query, where, getDocs, getDoc, doc, setDoc, onSnapshot, updateDoc, arrayUnion, arrayRemove, deleteField, addDoc, Timestamp, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -32,9 +32,9 @@ import { profileForEditing, profileForSaving } from '../lib/friendProfile';
 import { DateField } from './DateField';
 import { groupTokens, bucketByGroup, removeGroup } from '../lib/peopleGroups';
 import { kidsForEditing, kidsForSaving, kidLabel, kidAgeLabel } from '../lib/friendKids';
-import { findDuplicateGroups } from '../lib/friendMerge';
+import { dupGroupKey, findDuplicateGroups } from '../lib/friendMerge';
 import { commitFriendMerge } from '../lib/friendMergeWrite';
-import { DuplicatesModal, MergeModal } from './MergeContacts';
+import { DuplicatesBanner, DuplicatesModal, MergeModal } from './MergeContacts';
 import { FamilyTreeModal } from './FamilyTree';
 import { GroupPicker } from './GroupPicker';
 import { HolidayTagsPicker } from './HolidayTagsPicker';
@@ -1086,6 +1086,15 @@ export function FriendsPage({ embed = null } = {}) {
   const [editFields, setEditFields] = useState({});
   // The contacts open in the Merge pop-up, or null.
   const [merging, setMerging] = useState(null);
+  // Duplicate groups marked "not duplicates" (dupGroupKey), kept on the user
+  // doc. null until read, so a dismissed one doesn't flash up as a warning.
+  const [dupDismissed, setDupDismissed] = useState(null);
+  const dupGroups = useMemo(() => findDuplicateGroups(friends), [friends]);
+  const dupWarnings = useMemo(
+    () => (dupDismissed ? dupGroups.filter(g => !dupDismissed.has(dupGroupKey(g))) : []),
+    [dupGroups, dupDismissed],
+  );
+  const dupByFriend = useMemo(() => new Map(dupWarnings.flatMap(g => g.friends.map(f => [f.id, g]))), [dupWarnings]);
   const [giftDraft, setGiftDraft] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -1106,6 +1115,7 @@ export function FriendsPage({ embed = null } = {}) {
     const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
       const data = snap.data() || {};
       setCustomFields(normalizeFieldDefs(data.friendFields));
+      setDupDismissed(new Set(Array.isArray(data.notDuplicateFriends) ? data.notDuplicateFriends : []));
       // Wedding guests belong here too. If the guest list hasn't had its one
       // pass onto Friends yet (it normally gets it when the Wedding page
       // opens), do it now so they don't wait on a visit there.
@@ -1116,9 +1126,20 @@ export function FriendsPage({ embed = null } = {}) {
         syncWeddingGuestsToFriends(user.uid, { markDone: true })
           .catch((err) => console.error('Wedding → Friends sync failed:', err));
       }
-    }, () => setCustomFields([]));
+    }, () => { setCustomFields([]); setDupDismissed(new Set()); });
     return unsub;
   }, [user, embedded]);
+
+  async function markNotDuplicates(group, dismiss) {
+    if (!user) return;
+    const key = dupGroupKey(group);
+    try {
+      await setDoc(doc(db, 'users', user.uid), { notDuplicateFriends: dismiss ? arrayUnion(key) : arrayRemove(key) }, { merge: true });
+    } catch (err) {
+      setResult({ type: 'error', message: 'Could not save that: ' + err.message });
+      setTimeout(() => setResult(null), 3000);
+    }
+  }
 
   async function saveCustomFields(next) {
     if (!user) return;
@@ -2376,6 +2397,14 @@ export function FriendsPage({ embed = null } = {}) {
                   </td>
                   <td className={`${styles.td} ${styles.tdName}`}>
                     {f.name || <span className={styles.tdMuted}>—</span>}
+                    {dupByFriend.has(f.id) && (
+                      <button
+                        type="button"
+                        className={styles.dupBadge}
+                        title={`Possible duplicate: ${dupByFriend.get(f.id).friends.map(x => x.name || '(no name)').join(', ')}. Click to review merging them.`}
+                        onClick={e => { e.stopPropagation(); setMerging(dupByFriend.get(f.id).friends); }}
+                      >⚠️ Duplicate? Merge</button>
+                    )}
                     {f.soundsLike && <div className={styles.soundsLike} title="Sounds like">“{f.soundsLike}”</div>}
                     {/* The Phone column is off the side of a phone's screen. */}
                     <div className={styles.phoneUnderName}>
@@ -2724,6 +2753,7 @@ export function FriendsPage({ embed = null } = {}) {
       </div>
 
       {viewTab === 'cards' && (<>
+      <DuplicatesBanner groups={dupWarnings} onReview={() => setShowDuplicates(true)} />
       {/* Search */}
       <input
         className={styles.search}
@@ -3155,7 +3185,10 @@ export function FriendsPage({ embed = null } = {}) {
 
       {showDuplicates && !merging && (
         <DuplicatesModal
-          groups={findDuplicateGroups(friends)}
+          groups={dupGroups}
+          dismissed={dupDismissed || new Set()}
+          onDismiss={g => markNotDuplicates(g, true)}
+          onRestore={g => markNotDuplicates(g, false)}
           onReview={group => setMerging(group)}
           onClose={() => setShowDuplicates(false)}
         />
