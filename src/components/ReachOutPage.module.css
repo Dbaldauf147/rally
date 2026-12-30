@@ -124,8 +124,8 @@
 /* Clickable sortable headers. */
 .thSort { cursor: pointer; user-select: none; white-space: nowrap; }
 .thSort:hover { filter: brightness(0.96); }
-.colActions { width: 1%; white-space: nowrap; text-align: right; }
 .person { font-weight: 600; }
+.personRow { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 
 /* Mobile: press-and-hold the name to mark "reached out today". A green bar
    sweeps across the cell as you hold; the name sits above it. */
