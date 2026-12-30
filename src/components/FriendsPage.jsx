@@ -1216,7 +1216,7 @@ export function FriendsPage({ embed = null } = {}) {
     }).catch(err => console.error('Set tier error:', err));
   }
 
-  function openEdit(friend) {
+  function openEdit(friend, focus = 'name') {
     const initialAddresses = getFriendAddresses(friend);
     const initial = {
       name: friend.name || '',
@@ -1261,6 +1261,7 @@ export function FriendsPage({ embed = null } = {}) {
     lastSavedJson.current = JSON.stringify(buildEditPayload(initial));
     setGiftDraft('');
     setSaveStatus('');
+    setEditFocus(focus);
     setEditFriend(friend);
   }
 
@@ -1278,6 +1279,7 @@ export function FriendsPage({ embed = null } = {}) {
   const friendsRef = useRef(friends);
   const embedRef = useRef(embed);
   const finishEditRef = useRef(null);
+  const [editFocus, setEditFocus] = useState('name'); // the field the pop-up opens on
   const [saveStatus, setSaveStatus] = useState(''); // '' | 'saving' | 'saved' | 'error'
   useEffect(() => {
     editLatest.current = editFriend ? { friend: editFriend, fields: editFields, giftDraft } : null;
@@ -2375,6 +2377,12 @@ export function FriendsPage({ embed = null } = {}) {
                   <td className={`${styles.td} ${styles.tdName}`}>
                     {f.name || <span className={styles.tdMuted}>—</span>}
                     {f.soundsLike && <div className={styles.soundsLike} title="Sounds like">“{f.soundsLike}”</div>}
+                    {/* The Phone column is off the side of a phone's screen. */}
+                    <div className={styles.phoneUnderName}>
+                      {f.phone || (
+                        <button type="button" className={styles.addPhone} aria-label={`Add a phone number for ${f.name || 'this contact'}`} onClick={e => { e.stopPropagation(); openEdit(f, 'phone'); }}>+ Add phone</button>
+                      )}
+                    </div>
                   </td>
                   <td className={styles.td}>{f.email || <span className={styles.tdMuted}>—</span>}</td>
                   <td className={styles.td}>{f.phone || <span className={styles.tdMuted}>—</span>}</td>
@@ -2464,10 +2472,11 @@ export function FriendsPage({ embed = null } = {}) {
                 {/* Left: how to reach them. Right: who they are. */}
                 <div className={styles.editColumn}>
                 <div className={styles.nameRow}>
-                  <label className={styles.label}>First name *<input className={styles.input} value={editFields.firstName || ''} onChange={e => editSetNamePart('firstName', e.target.value)} autoComplete="off" autoFocus data-testid="friend-first-name" /></label>
+                  <label className={styles.label}>First name *<input className={styles.input} value={editFields.firstName || ''} onChange={e => editSetNamePart('firstName', e.target.value)} autoComplete="off" autoFocus={editFocus !== 'phone'} data-testid="friend-first-name" /></label>
                   <label className={styles.label}>Middle name<input className={styles.input} value={editFields.middleName || ''} onChange={e => editSetNamePart('middleName', e.target.value)} autoComplete="off" data-testid="friend-middle-name" /></label>
                   <label className={styles.label}>Last name<input className={styles.input} value={editFields.lastName || ''} onChange={e => editSetNamePart('lastName', e.target.value)} autoComplete="off" data-testid="friend-last-name" /></label>
                 </div>
+                <label className={styles.label}>Phone<input className={styles.input} type="tel" value={editFields.phone} onChange={e => editSet('phone', e.target.value)} placeholder="(555) 123-4567" autoFocus={editFocus === 'phone'} data-testid="friend-phone" /></label>
                 <label className={styles.label}>Sounds like<input className={styles.input} value={editFields.soundsLike || ''} onChange={e => editSet('soundsLike', e.target.value)} placeholder="How to say it — e.g. AH-nya" /></label>
                 <label className={styles.label}>Company<input className={styles.input} value={editFields.company || ''} onChange={e => editSet('company', e.target.value)} autoComplete="off" placeholder="Where they work" data-testid="friend-company" /></label>
                 <div className={styles.label}>LinkedIn
@@ -2485,7 +2494,6 @@ export function FriendsPage({ embed = null } = {}) {
                 </div>
                 <label className={styles.label}>Email<input className={styles.input} type="email" value={editFields.email} onChange={e => editSet('email', e.target.value)} /></label>
                 <label className={styles.label}>Work Email<input className={styles.input} type="email" value={editFields.workEmail} onChange={e => editSet('workEmail', e.target.value)} /></label>
-                <label className={styles.label}>Phone<input className={styles.input} type="tel" value={editFields.phone} onChange={e => editSet('phone', e.target.value)} placeholder="(555) 123-4567" /></label>
                 <label className={styles.label}>Addresses<AddressListEditor value={editFields.addresses || [{ label: '', value: '' }]} onChange={v => editSet('addresses', v)} /></label>
                 <div className={styles.label}>Groups
                   <GroupPicker value={editFields.group} onChange={v => editSet('group', v)} options={friends.map(f => f.group)} onDeleteGroup={deleteGroupEverywhere} />
