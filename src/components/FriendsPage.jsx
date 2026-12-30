@@ -34,6 +34,7 @@ import { groupTokens, bucketByGroup, removeGroup } from '../lib/peopleGroups';
 import { kidsForEditing, kidsForSaving, kidLabel, kidAgeLabel } from '../lib/friendKids';
 import { dupGroupKey, findDuplicateGroups } from '../lib/friendMerge';
 import { commitFriendMerge } from '../lib/friendMergeWrite';
+import { PhoneField } from './PhoneField';
 import { DuplicatesBanner, DuplicatesModal, MergeModal } from './MergeContacts';
 import { FamilyTreeModal } from './FamilyTree';
 import { GroupPicker } from './GroupPicker';
@@ -2505,7 +2506,8 @@ export function FriendsPage({ embed = null } = {}) {
                   <label className={styles.label}>Middle name<input className={styles.input} value={editFields.middleName || ''} onChange={e => editSetNamePart('middleName', e.target.value)} autoComplete="off" data-testid="friend-middle-name" /></label>
                   <label className={styles.label}>Last name<input className={styles.input} value={editFields.lastName || ''} onChange={e => editSetNamePart('lastName', e.target.value)} autoComplete="off" data-testid="friend-last-name" /></label>
                 </div>
-                <label className={styles.label}>Phone<input className={styles.input} type="tel" value={editFields.phone} onChange={e => editSet('phone', e.target.value)} placeholder="(555) 123-4567" autoFocus={editFocus === 'phone'} data-testid="friend-phone" /></label>
+                {/* A div, not a label: there are two controls in here. */}
+                <div className={styles.label}>Phone<PhoneField key={editFriend.id} value={editFields.phone} onChange={v => editSet('phone', v)} autoFocus={editFocus === 'phone'} /></div>
                 <label className={styles.label}>Sounds like<input className={styles.input} value={editFields.soundsLike || ''} onChange={e => editSet('soundsLike', e.target.value)} placeholder="How to say it — e.g. AH-nya" /></label>
                 <label className={styles.label}>Company<input className={styles.input} value={editFields.company || ''} onChange={e => editSet('company', e.target.value)} autoComplete="off" placeholder="Where they work" data-testid="friend-company" /></label>
                 <div className={styles.label}>LinkedIn
@@ -3106,10 +3108,10 @@ export function FriendsPage({ embed = null } = {}) {
                 Email
                 <input className={styles.input} type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} placeholder="email@example.com" />
               </label>
-              <label className={styles.label}>
+              <div className={styles.label}>
                 Phone
-                <input className={styles.input} type="tel" value={newPhone} onChange={e => setNewPhone(e.target.value)} placeholder="(555) 123-4567" />
-              </label>
+                <PhoneField value={newPhone} onChange={setNewPhone} />
+              </div>
               {/* A div, not a label: a label would hand every click inside the
                   open dropdown to its button and snap it shut. */}
               <div className={styles.label}>
