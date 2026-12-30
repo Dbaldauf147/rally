@@ -447,12 +447,26 @@ export function ReachOutPage() {
       cadenceDays: cur.cadenceDays == null ? '' : String(cur.cadenceDays),
       lastReachOut: cur.lastReachOut || '', note: cur.note || '', birthday: cur.birthday || '',
       ...detailDraftFrom(cur),
+      friendId: cur.friendId || '', friendText: null,
     });
     setEditingId(c.id);
     setAdding(false);
   }
 
   function cancelForm() { setAdding(false); setEditingId(null); }
+
+  // Who the person in the form is mapped to in Contacts. `friendText` is null
+  // until the field is typed in, so the link shows even if contacts load late.
+  // null = mapped to no one; undefined = a typed name that isn't a contact.
+  const formLinked = friendsList.find(f => f.id === form.friendId) || null;
+  const formFriend = (() => {
+    if (form.friendText == null) return formLinked;
+    const typed = normalizeName(form.friendText);
+    if (!typed) return null;
+    // Two contacts can share a name: retyping the linked one keeps that one.
+    if (formLinked && normalizeName(formLinked.name) === typed) return formLinked;
+    return friendsList.find(f => normalizeName(f.name) === typed);
+  })();
 
   async function saveForm() {
     if (!form.name.trim()) return;
@@ -465,6 +479,9 @@ export function ReachOutPage() {
       note: form.note.trim(),
       birthday: form.birthday || '',
       ...detailPayloadFrom(form),
+      // Only when the field was touched: a name that matches no contact leaves
+      // the link as it was, the same as the Friend column.
+      ...(form.friendText != null && formFriend !== undefined ? { friendId: formFriend?.id || '' } : {}),
     };
     const list = contacts || [];
     let next;
@@ -1116,6 +1133,33 @@ export function ReachOutPage() {
                 {[...new Set([...KNOWN_CATEGORIES, ...categories])].map(c => <option key={c} value={c} />)}
               </datalist>
             </label>
+          </div>
+          <div className={styles.field}>
+            <span>Mapped to contact</span>
+            <div className={styles.mappedRow}>
+              <input
+                className={styles.input}
+                list="reachout-friends"
+                value={form.friendText ?? (formLinked?.name || '')}
+                onChange={e => setForm({ ...form, friendText: e.target.value })}
+                placeholder="Not mapped — type a contact's name"
+                aria-label="Mapped to contact"
+              />
+              {formFriend && (
+                <Link to={`/friends?open=${formFriend.id}`} className={styles.friendLink} title="Open in Contacts" aria-label={`Open ${formFriend.name} in Contacts`}>↗</Link>
+              )}
+              {formFriend === null && editingId && predictions[editingId] && (
+                <button
+                  type="button"
+                  className={styles.friendSuggest}
+                  onClick={() => setForm({ ...form, friendId: predictions[editingId].id, friendText: predictions[editingId].name })}
+                  title={`Use predicted match: ${predictions[editingId].name}`}
+                >≈ {predictions[editingId].name}</button>
+              )}
+            </div>
+            {formFriend === undefined && (
+              <span className={styles.mappedHint}>No contact has that exact name, so the mapping won't change.</span>
+            )}
           </div>
           <div className={styles.formRow}>
             <label className={styles.field}>
