@@ -89,6 +89,7 @@
 .friendLink:hover { text-decoration: underline; }
 .mappedRow { display: flex; align-items: center; gap: 0.5rem; }
 .mappedRow > .input { flex: 1; min-width: 0; }
+.mappedUnsaved { font-weight: 600; color: #92400e; }
 .mappedHint { font-weight: 400; color: var(--color-text-muted); }
 
 /* Spreadsheet-style table */

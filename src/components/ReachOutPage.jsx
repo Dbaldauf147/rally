@@ -17,6 +17,7 @@ import { holidayReachOutsOn, holidayTagsOf } from '../lib/holidayReachOut';
 import { loadHolidays } from '../lib/holidayStore';
 import { dueFollowUps, clearFollowUp, setFollowUp, followUpWhen } from '../lib/friendProfile';
 import { friendFor, reachLinks, withReachOut, undoReachOut, howText } from '../lib/reachOutLog';
+import { predictMatches } from '../lib/reachOutMatch';
 import { textLogProblems } from '../../lib/heardFrom.js';
 import { NOTE_FOLLOWUPS, NOTE_FOLLOWUP_KEYS, dueNoteFollowUps } from '../lib/reachOutFollowUps';
 
@@ -28,33 +29,6 @@ const textProblemText = (p) => ({
 }[p.kind]);
 
 const normalizeName = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-
-// Lightweight fuzzy name matching via Sørensen–Dice on letter bigrams, so
-// "Mike Baldauf" ≈ "Michael Baldauf", "Johnny" ≈ "John", etc.
-function nameBigrams(s) {
-  const t = normalizeName(s).replace(/[^a-z0-9]+/g, '');
-  const grams = [];
-  for (let i = 0; i < t.length - 1; i++) grams.push(t.slice(i, i + 2));
-  return grams;
-}
-function diceScore(a, b) {
-  const A = nameBigrams(a), B = nameBigrams(b);
-  if (A.length === 0 || B.length === 0) return normalizeName(a) && normalizeName(a) === normalizeName(b) ? 1 : 0;
-  const counts = new Map();
-  for (const g of A) counts.set(g, (counts.get(g) || 0) + 1);
-  let inter = 0;
-  for (const g of B) { const c = counts.get(g) || 0; if (c > 0) { inter += 1; counts.set(g, c - 1); } }
-  return (2 * inter) / (A.length + B.length);
-}
-const MATCH_THRESHOLD = 0.5;
-function bestFriendMatch(name, friends) {
-  let best = null, bestScore = 0;
-  for (const f of friends) {
-    const s = diceScore(name, f.name);
-    if (s > bestScore) { bestScore = s; best = f; }
-  }
-  return best && bestScore >= MATCH_THRESHOLD ? best : null;
-}
 
 const METHODS = ['Text', 'Call'];
 const KNOWN_CATEGORIES = ['Family', 'City Friends', 'Npt Friends', 'Far Away Friends', 'GF', 'Girlfriend', 'Holiday'];
@@ -479,6 +453,10 @@ export function ReachOutPage() {
     if (formLinked && normalizeName(formLinked.name) === typed) return formLinked;
     return friendsList.find(f => normalizeName(f.name) === typed);
   })();
+  // The field and its ↗ show a new mapping before Save, so say it isn't kept yet.
+  const savedFriendId = (contacts || []).find(c => c.id === editingId)?.friendId || '';
+  const mappingUnsaved = !!editingId && form.friendText != null && formFriend !== undefined
+    && (formFriend?.id || '') !== savedFriendId;
 
   async function saveForm() {
     if (!form.name.trim()) return;
@@ -820,16 +798,7 @@ export function ReachOutPage() {
   }
 
   // Fuzzy-predicted Friends match for each unlinked person (id -> friend).
-  const predictions = useMemo(() => {
-    const map = {};
-    if (friendsList.length === 0) return map;
-    for (const c of (contacts || [])) {
-      if (c.friendId) continue;
-      const m = bestFriendMatch(c.name, friendsList);
-      if (m) map[c.id] = m;
-    }
-    return map;
-  }, [contacts, friendsList]);
+  const predictions = useMemo(() => predictMatches(contacts, friendsList), [contacts, friendsList]);
   // Whose texts the iPhone log could miss. Only once it's set up, and only once
   // Contacts are in, or everyone would look unmapped for a moment.
   const textProblems = useMemo(
@@ -1177,6 +1146,9 @@ export function ReachOutPage() {
             </div>
             {formFriend === undefined && (
               <span className={styles.mappedHint}>No contact has that exact name, so the mapping won't change.</span>
+            )}
+            {mappingUnsaved && (
+              <span className={styles.mappedUnsaved} role="status">Not saved yet. Tap Save below to keep this change.</span>
             )}
           </div>
           <div className={styles.formRow}>
