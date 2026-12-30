@@ -94,6 +94,11 @@ export function findDuplicateGroups(friends) {
     .sort((a, b) => clean(a.friends[0].name).localeCompare(clean(b.friends[0].name)));
 }
 
+/* A duplicate group's identity, for remembering that it was marked "not
+ * duplicates". Built from who is in it, so if another match turns up the group
+ * is a new one and gets suggested again. */
+export const dupGroupKey = (group) => group.friends.map((f) => f.id).sort().join('|');
+
 /* Where the contacts disagree: each single-value field that has more than one
  * distinct non-blank value, with those values. Compared loosely (case, and
  * phone punctuation) so "(555) 123-4567" and "555-123-4567" aren't a choice. */

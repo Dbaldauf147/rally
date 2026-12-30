@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findDuplicateGroups, mergeConflicts, mergeFriends, repointFriendIds } from './friendMerge';
+import { dupGroupKey, findDuplicateGroups, mergeConflicts, mergeFriends, repointFriendIds } from './friendMerge';
 
 describe('findDuplicateGroups', () => {
   it('groups by email, phone digits or name, and says why', () => {
@@ -32,6 +32,14 @@ describe('findDuplicateGroups', () => {
   it('matches a work email against a personal one', () => {
     const groups = findDuplicateGroups([{ id: 'a', name: 'A', email: 'a@corp.com' }, { id: 'b', name: 'B', workEmail: 'a@corp.com' }]);
     expect(groups).toHaveLength(1);
+  });
+});
+
+describe('dupGroupKey', () => {
+  it('ignores order, and changes when someone joins the group', () => {
+    const g = (...ids) => ({ friends: ids.map((id) => ({ id })) });
+    expect(dupGroupKey(g('b', 'a'))).toBe(dupGroupKey(g('a', 'b')));
+    expect(dupGroupKey(g('a', 'b', 'c'))).not.toBe(dupGroupKey(g('a', 'b')));
   });
 });
 

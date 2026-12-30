@@ -134,6 +134,11 @@
 .dupPeople { min-width: 0; font-size: 0.88rem; }
 .dupName { font-weight: 600; color: var(--color-text); }
 .dupWhy { font-size: 0.72rem; color: var(--color-accent); margin-top: 0.2rem; font-weight: 600; }
+.dupActions { display: flex; flex-direction: column; gap: 0.35rem; flex-shrink: 0; }
+.dupToggle { background: none; border: none; padding: 0.25rem 0; font: inherit; font-size: 0.8rem; color: var(--color-text-secondary); text-decoration: underline; cursor: pointer; }
+.dupBanner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 0.75rem; padding: 0.6rem 0.9rem; background: #FEF3C7; border: 1px solid #FCD34D; border-radius: var(--radius-md); color: #92400E; font-size: 0.88rem; }
+.dupBannerBtn { font: inherit; font-weight: 600; padding: 0.35rem 0.8rem; border: 1px solid #92400E; border-radius: var(--radius-full); background: transparent; color: #92400E; cursor: pointer; }
+.dupBadge { display: block; margin-top: 0.2rem; padding: 0.1rem 0.45rem; font: inherit; font-size: 0.7rem; font-weight: 600; white-space: nowrap; border: 1px solid #FCD34D; border-radius: var(--radius-full); background: #FEF3C7; color: #92400E; cursor: pointer; }
 @media (max-width: 480px) {
   .dupGroup { flex-direction: column; align-items: stretch; }
 }
