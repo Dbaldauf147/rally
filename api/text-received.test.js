@@ -45,6 +45,13 @@ describe('textLogProblems', () => {
     expect(kinds(list, { 3: '2026-12-30' })).toEqual({ 1: 'shared', 3: 'shared', 4: 'shared', 5: 'shared' });
     expect([whoTexted('Mom', list, friends), whoTexted('9175550142', list, friends)]).toEqual([null, null]);
   });
+  it('says what two people share, so the right one gets fixed', () => {
+    const fr = [{ id: 'b', name: 'Brian B', phone: '6315550101' }, { id: 'a', name: 'Adam E', phone: '+1 631 555 0101' }];
+    const why = (adam, dad) => textLogProblems([{ id: 'dad', name: 'Dad', friendId: dad }, { id: 'ae', name: 'Adam E', friendId: adam }], fr).get('dad').with.map((o) => [o.id, o.via]);
+    expect(why('b', 'b')).toEqual([['ae', 'contact']]);
+    expect(why('a', 'b')).toEqual([['ae', 'number']]);
+    expect(textLogProblems([{ id: '1', name: 'Mom' }, { id: '2', name: 'mom' }], fr).get('1').with[0].via).toBe('name');
+  });
   it('copes with nothing', () => { expect(textLogProblems(null, null, null).size).toBe(0); });
 });
 
