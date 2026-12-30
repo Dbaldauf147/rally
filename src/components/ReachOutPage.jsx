@@ -21,9 +21,15 @@ import { predictMatches } from '../lib/reachOutMatch';
 import { textLogProblems } from '../../lib/heardFrom.js';
 import { NOTE_FOLLOWUPS, NOTE_FOLLOWUP_KEYS, dueNoteFollowUps } from '../lib/reachOutFollowUps';
 
+// What two people have in common, so it's clear which of them to fix.
+const sharedWhy = (o, p) => ({
+  contact: `${o.name} is also mapped to ${p.friend?.name}`,
+  number: `${o.name}’s contact${o.friend ? ` (${o.friend.name})` : ''} has the same phone number as ${p.friend?.name}`,
+  name: `${o.name} has the same name, here or in Contacts`,
+}[o.via]);
 // Why a person's texts might not be logged (textLogProblems), in words.
 const textProblemText = (p) => ({
-  shared: `Also matches ${p.with?.join(' and ')}, so texts are logged to neither`,
+  shared: `${p.with?.map(o => sharedWhy(o, p)).join('; ')}, so texts are logged to neither`,
   unmapped: 'Not mapped to a contact',
   nonumber: `No phone number for ${p.friend?.name} in Contacts`,
 }[p.kind]);
@@ -404,12 +410,14 @@ export function ReachOutPage() {
 
   const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
 
+  const [saveError, setSaveError] = useState('');
   async function persist(next) {
     contactsRef.current = next;
     setContacts(next); // optimistic
     if (user) {
       try { await setDoc(doc(db, 'users', user.uid), { reachOuts: next }, { merge: true }); }
-      catch (err) { console.error('Failed to save reach-outs:', err); }
+      catch (err) { console.error('Failed to save reach-outs:', err); setSaveError(err.message || 'unknown error'); return; }
+      setSaveError('');
     }
   }
 
@@ -1079,6 +1087,13 @@ export function ReachOutPage() {
         </div>
       )}
 
+      {saveError && (
+        <div className={styles.warning} role="alert">
+          <span className={styles.alertIcon}>⚠️</span>
+          <span>Your last change wasn’t saved ({saveError}). Please try it again.</span>
+        </div>
+      )}
+
       {contacts.length > 0 && dailyNeeds.length > 0 && (
         <div className={styles.alert} role="status">
           <span className={styles.alertIcon}>🔔</span>
@@ -1253,7 +1268,7 @@ export function ReachOutPage() {
       {textProblems.size > 0 && (
         <details className={styles.textWarn}>
           <summary>⚠️ Texts from {textProblems.size} {textProblems.size === 1 ? 'person' : 'people'} may not be logged</summary>
-          <p>Without a mapped contact and phone number, a text is logged only if the name on your iPhone exactly matches the name here or in Contacts. Click a name to fix the mapping.</p>
+          <p>Without a mapped contact and phone number, a text is logged only if the name on your iPhone exactly matches the name here or in Contacts. Click a name to fix the mapping. When two people clash, the wrong mapping can be on either one.</p>
           <ul>
             {contacts.filter(c => textProblems.has(c.id)).map(c => {
               const p = textProblems.get(c.id);
@@ -1261,6 +1276,9 @@ export function ReachOutPage() {
                 <li key={c.id}>
                   <button type="button" className={styles.heardName} onClick={() => startEdit(c)}>{c.name}</button>
                   {' — '}{textProblemText(p)}
+                  {p.with?.map(o => (
+                    <span key={o.id}>{' · '}<button type="button" className={styles.heardName} onClick={() => startEdit(o)}>Edit {o.name}</button></span>
+                  ))}
                   {p.friend && <>{' '}<Link to={`/friends?open=${p.friend.id}`} className={styles.friendLink} title="Open in Contacts" aria-label={`Open ${p.friend.name} in Contacts`}>↗</Link></>}
                 </li>
               );
