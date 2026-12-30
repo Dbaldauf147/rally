@@ -205,7 +205,7 @@ function parseCadence(text) {
 
 const BLANK_FORM = { name: '', category: 'Family', method: 'Text', cadenceDays: '', lastReachOut: todayKey(), note: '', birthday: '', ...detailDraftFrom(null) };
 
-// Columns the user can show/hide (Person and the actions column are always on).
+// Columns the user can show/hide (Person is always on).
 // `off` columns start hidden so the table doesn't suddenly widen for people who
 // never asked for them — tick them on in the Columns menu.
 const COLS_KEY = 'rally.reachout.cols';
@@ -255,7 +255,7 @@ const HOLD_MS = 650;
 // On mobile the name is the whole row: a quick tap opens the "Reached out?"
 // yes/no popup, and a press-and-hold (a bar runs across the name) opens the
 // full details popup.
-function PersonCell({ name, warning, isMobile, onTap, onHold }) {
+function PersonCell({ name, warning, isMobile, onTap, onHold, onRemove }) {
   const [holding, setHolding] = useState(false);
   const timerRef = useRef(null);
   const heldRef = useRef(false);
@@ -284,7 +284,18 @@ function PersonCell({ name, warning, isMobile, onTap, onHold }) {
 
   const warn = warning && <span role="img" aria-label={warning} title={warning}> ⚠️</span>;
 
-  if (!isMobile) return <td className={styles.person}>{name}{warn}</td>;
+  // The × sits by the name: the table is wider than the page, so in a last
+  // column it was scrolled out of sight.
+  if (!isMobile) {
+    return (
+      <td className={styles.person}>
+        <div className={styles.personRow}>
+          <span>{name}{warn}</span>
+          <button type="button" className={styles.iconBtn} onClick={e => { e.stopPropagation(); onRemove(); }} title="Remove from Reach Out" aria-label="Remove from Reach Out">×</button>
+        </div>
+      </td>
+    );
+  }
 
   return (
     <td
@@ -1322,7 +1333,6 @@ export function ReachOutPage() {
               ))}
               {!isMobile && colVis.status !== false && <th className={styles.thSort} onClick={() => onSort('status')}>Status{sortArrow('status')}</th>}
               {!isMobile && colVis.friend !== false && <th>Friend</th>}
-              {!isMobile && <th className={styles.colActions} aria-label="Actions"></th>}
             </tr>
           </thead>
           <tbody>
@@ -1347,7 +1357,7 @@ export function ReachOutPage() {
                       <input type="checkbox" checked={!!c.done} onChange={() => toggleDone(c.id)} aria-label="Reached out today" title="Reached out today" />
                     </td>
                   )}
-                  {!isMobile && <PersonCell name={c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile={false} />}
+                  {!isMobile && <PersonCell name={c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile={false} onRemove={() => remove(c.id)} />}
                   {!isMobile && colVis.note !== false && <td className={styles.tdNote}>{c.note}</td>}
                   {!isMobile && colVis.category !== false && <td>{c.category}</td>}
                   {!isMobile && colVis.overdue !== false && <td className={`${styles.colNum} ${overdueClass}`}>{c._overdue == null ? '' : c._overdue}</td>}
@@ -1397,11 +1407,6 @@ export function ReachOutPage() {
                           >≈ {predictions[c.id].name}</button>
                         )}
                       </div>
-                    </td>
-                  )}
-                  {!isMobile && (
-                    <td className={styles.colActions} onClick={e => e.stopPropagation()}>
-                      <button className={styles.iconBtn} onClick={() => remove(c.id)} title="Remove" aria-label="Remove">×</button>
                     </td>
                   )}
                 </tr>
