@@ -302,7 +302,7 @@ function MergeWithPicker({ friends, editFriendId, onPick }) {
     .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
     .slice(0, 20);
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div ref={ref} style={{ position: 'relative', minWidth: 0 }}>
       {!open ? (
         <button type="button" onClick={() => { setOpen(true); setSearch(''); }} style={{ background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '0.35rem 0.7rem', color: 'var(--color-text-secondary)', fontSize: '0.82rem', cursor: 'pointer', fontFamily: 'inherit' }}>
           Merge with…
@@ -315,7 +315,7 @@ function MergeWithPicker({ friends, editFriendId, onPick }) {
           onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } if (e.key === 'Enter') e.preventDefault(); }}
           placeholder="Merge with which contact?"
           aria-label="Merge with which contact?"
-          style={{ width: '14rem', maxWidth: '60vw', padding: '0.4rem 0.6rem', border: '1px solid var(--color-accent)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', fontFamily: 'inherit' }}
+          style={{ width: '14rem', maxWidth: '100%', boxSizing: 'border-box', padding: '0.4rem 0.6rem', border: '1px solid var(--color-accent)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', fontFamily: 'inherit' }}
         />
       )}
       {open && (
@@ -2452,9 +2452,12 @@ export function FriendsPage({ embed = null } = {}) {
         {editFriend && (
           <div className={styles.overlay} onClick={closeEdit}>
             <div className={`${styles.modal} ${styles.modalWide}`} onClick={e => e.stopPropagation()}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+              {/* Stays put while the form scrolls: on a phone the pop-up fills
+                  the screen, so there's no backdrop to tap to get out. */}
+              <div className={styles.modalHead}>
                 <h2 className={styles.modalTitle}>Edit Contact</h2>
                 <MergeWithPicker friends={friends} editFriendId={editFriend.id} onPick={mergeFromEdit} />
+                <button type="button" className={styles.modalClose} onClick={closeEdit} aria-label="Close" title="Close">×</button>
               </div>
               <form onSubmit={e => { e.preventDefault(); closeEdit(); }} className={styles.form}>
                 <div className={styles.editColumns}>
