@@ -8,6 +8,7 @@ import { PUSH_STATUS_TEXT } from '../hooks/usePushRegistration';
 import { isNativeApp } from '../native';
 import styles from './ReachOutPage.module.css';
 import { DateField } from './DateField';
+import { TextLogSetup } from './TextLogSetup';
 import { annualDateInfo, formatAnnualDate } from '../lib/looseDate';
 import { kidsWithBirthdayToday, kidBirthdayLine } from '../lib/friendKids';
 import { parentHolidayOn, parentsFor } from '../lib/parentHolidays';
@@ -344,6 +345,8 @@ export function ReachOutPage() {
   const [contacts, setContacts] = useState(null); // null = loading
   const [friendsList, setFriendsList] = useState([]);
   const [pushStatus, setPushStatus] = useState(null); // push registration outcome (native only)
+  const [textLog, setTextLog] = useState(null); // { token, lastAt, lastMatched } once received texts are set up
+  const [heardFrom, setHeardFrom] = useState({}); // contact id -> the day they last texted
   const [friendDraft, setFriendDraft] = useState({}); // per-row in-progress typeahead text
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [dueOnly, setDueOnly] = useState(false);
@@ -389,6 +392,8 @@ export function ReachOutPage() {
       contactsRef.current = list;
       setContacts(list);
       setPushStatus(data.pushStatus || null);
+      setTextLog(data.textLog || null);
+      setHeardFrom(data.heardFrom || {});
     }, () => { contactsRef.current = []; setContacts([]); });
     return unsub;
   }, [user]);
@@ -835,6 +840,10 @@ export function ReachOutPage() {
   const reachedTodayCount = (contacts || []).filter(c => c.lastReachOut === todayK).length;
   const completedToday = reachedTodayCount > 2;
 
+  // Who has texted you today (api/text-received.js). Not counted above: hearing
+  // from someone isn't reaching out to them.
+  const heardToday = (contacts || []).filter(c => heardFrom[c.id] === todayK);
+
   // On mobile, Last Reach Out and the check column are hidden (the data is still
   // tracked); the name long-press replaces the checkbox.
   const showLast = !isMobile && colVis.lastReachOut !== false;
@@ -1070,6 +1079,12 @@ export function ReachOutPage() {
           <span className={styles.alertIcon}>🔔</span>
           <span>Reach out to {dailyNeeds.join(' and ')} today.</span>
         </div>
+      )}
+
+      {heardToday.length > 0 && (
+        <p className={styles.heard}>💬 Texted you today: {heardToday.map((c, i) => (
+          <span key={c.id}>{i > 0 && ', '}<button type="button" className={styles.heardName} onClick={() => setConfirmReach(c)}>{c.name}</button></span>
+        ))}</p>
       )}
 
       {completedToday && (
@@ -1327,6 +1342,8 @@ export function ReachOutPage() {
         </datalist>
       </div>
 
+      {contacts.length > 0 && <TextLogSetup user={user} textLog={textLog} />}
+
       {confirmReach && (() => {
         const c = confirmReach;
         const friend = friendFor(c, friendsList);
@@ -1415,6 +1432,7 @@ export function ReachOutPage() {
                 )}
                 <dt>Last reach out</dt>
                 <dd>{c._last ? `${fmtMDY(c._last)} · ${c._daysSince === 0 ? 'today' : `${plural(c._daysSince)} ago`}` : '—'}</dd>
+                {heardFrom[c.id] && (<><dt>Last texted you</dt><dd>{fmtMDY(parseKey(heardFrom[c.id]))}</dd></>)}
                 {c.history?.length > 0 && (
                   <><dt>Log</dt><dd>
                     {c.history.slice(0, 5).map(h => <div key={`${h.date}${h.how}`}>{fmtMDY(parseKey(h.date))} · {howText(h.how)}</div>)}

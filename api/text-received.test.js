@@ -1,0 +1,57 @@
+// Logging a received text, against an in-memory user.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+let user; const writes = [];
+const friends = [{ id: 'f1', name: 'Samuel Lee', phone: '(917) 555-0142', email: 'Sam@x.test' }, { id: 'f2', name: 'Jo Park', phone: '212 555 0100' }];
+const db = {
+  doc: () => ({ get: async () => ({ exists: !!user, data: () => user }), set: async (d, o) => { writes.push([d, o]); } }),
+  collection: () => ({ select: () => ({ get: async () => ({ docs: friends.map((f) => ({ id: f.id, data: () => f })) }) }) }),
+};
+vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
+const { default: handler } = await import('./text-received.js');
+const { whoTexted } = await import('../lib/heardFrom.js');
+
+const reachOuts = [{ id: '1', name: 'Sam', friendId: 'f1' }, { id: '2', name: 'Jo Park' }, { id: '3', name: 'Mom' }];
+const call = async (body, query = {}, method = 'POST') => {
+  const res = { status(c) { res.code = c; return res; }, json(b) { res.body = b; return res; } };
+  await handler({ method, query: { uid: 'u1', token: 'secret', tz: 'America/Los_Angeles', ...query }, body }, res);
+  return res;
+};
+beforeEach(() => { user = { textLog: { token: 'secret' }, reachOuts }; writes.length = 0; vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-31T04:00:00Z')); });
+afterEach(() => vi.useRealTimers());
+
+describe('whoTexted', () => {
+  const who = (s, list = reachOuts) => whoTexted(s, list, friends)?.id ?? null;
+  it('knows a person by name, contact name, number or email', () => {
+    expect([who('sam'), who('Samuel  Lee'), who('+1 917-555-0142'), who('sam@x.test'), who('2125550100'), who('Mom')]).toEqual(['1', '1', '1', '1', '2', '3']);
+  });
+  it('matches nobody rather than guess', () => {
+    expect([who(''), who('Samu'), who('72345'), who('+1 646 555 0199'), who('Mom', [...reachOuts, { id: '4', name: 'mom' }])]).toEqual([null, null, null, null, null]);
+  });
+});
+
+describe('/api/text-received', () => {
+  it('logs the day, in your time zone, and never as reaching out', async () => {
+    const r = await call({ from: 'Mom', message: 'secret plans' });
+    expect(r.body).toEqual({ ok: true, logged: 'Mom' });
+    expect(writes).toEqual([[{ textLog: { lastAt: Date.now(), lastMatched: true }, heardFrom: { 3: '2026-12-30' } }, { merge: true }]]);
+  });
+  it('stores nothing about someone who isn’t on the list', async () => {
+    await call({ from: 'A Stranger' });
+    expect(writes).toEqual([[{ textLog: { lastAt: Date.now(), lastMatched: false } }, { merge: true }]]);
+  });
+  it('refuses a wrong, missing or never-made token, and writes nothing', async () => {
+    expect((await call({ from: 'Mom' }, { token: 'nope' })).code).toBe(401);
+    expect((await call({ from: 'Mom' }, { token: '' })).code).toBe(401);
+    expect((await call({ from: 'Mom' }, { uid: 'a/b' })).code).toBe(401);
+    user = { reachOuts };
+    expect((await call({ from: 'Mom' }, { token: 'undefined' })).code).toBe(401);
+    user = null;
+    expect((await call({ from: 'Mom' })).code).toBe(401);
+    expect(writes).toEqual([]);
+  });
+  it('needs a sender, and POST', async () => {
+    expect([(await call({})).code, (await call(undefined)).code, (await call({ from: { a: 1 } })).code, (await call({}, {}, 'GET')).code]).toEqual([400, 400, 400, 405]);
+  });
+});
