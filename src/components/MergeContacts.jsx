@@ -29,7 +29,7 @@ export function DuplicatesBanner({ groups, onReview }) {
 }
 
 /* The suggested duplicates, one row per group, each opening the merge screen.
- * Groups marked "not duplicates" are tucked away below, and can come back. */
+ * Ignored groups are tucked away below, and can come back. */
 export function DuplicatesModal({ groups: all, dismissed, onDismiss, onRestore, onReview, onClose }) {
   const [showDismissed, setShowDismissed] = useState(false);
   const isDismissed = (g) => dismissed.has(dupGroupKey(g));
@@ -64,7 +64,7 @@ export function DuplicatesModal({ groups: all, dismissed, onDismiss, onRestore, 
               {groups.map((g) => row(g, (
                 <>
                   <button type="button" className={styles.saveBtn} onClick={() => onReview(g.friends)}>Review merge</button>
-                  <button type="button" className={styles.cancelBtn} onClick={() => onDismiss(g)}>Not duplicates</button>
+                  <button type="button" className={styles.cancelBtn} onClick={() => onDismiss(g)} title="Not duplicates: stop suggesting this">Ignore</button>
                 </>
               )))}
             </div>
@@ -73,7 +73,7 @@ export function DuplicatesModal({ groups: all, dismissed, onDismiss, onRestore, 
         {hidden.length > 0 && (
           <>
             <button type="button" className={styles.dupToggle} aria-expanded={showDismissed} onClick={() => setShowDismissed((v) => !v)}>
-              {showDismissed ? 'Hide' : 'Show'} {hidden.length} marked not duplicates
+              {showDismissed ? 'Hide' : 'Show'} {hidden.length} ignored
             </button>
             {showDismissed && (
               <div className={styles.dupList}>
@@ -91,8 +91,9 @@ export function DuplicatesModal({ groups: all, dismissed, onDismiss, onRestore, 
 }
 
 /* Merging two or more contacts: pick the one to keep, settle the fields they
- * disagree on, see what gets combined, confirm. */
-export function MergeModal({ contacts, friendsById, onCancel, onConfirm }) {
+ * disagree on, see what gets combined, confirm. `onIgnore` is there when these
+ * were suggested as duplicates: it says they aren't. */
+export function MergeModal({ contacts, friendsById, onCancel, onConfirm, onIgnore }) {
   const [primaryId, setPrimaryId] = useState(() => [...contacts].sort(keepFirst)[0].id);
   const [choices, setChoices] = useState({});
   const [busy, setBusy] = useState(false);
@@ -181,6 +182,9 @@ export function MergeModal({ contacts, friendsById, onCancel, onConfirm }) {
           <button type="button" className={styles.saveBtn} onClick={confirm} disabled={busy}>
             {busy ? 'Merging…' : `Merge ${contacts.length} contacts`}
           </button>
+          {onIgnore && (
+            <button type="button" className={styles.cancelBtn} onClick={onIgnore} disabled={busy} title="Not duplicates: stop suggesting this">Ignore</button>
+          )}
           <button type="button" className={styles.cancelBtn} onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
       </div>
