@@ -4,11 +4,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 let user; const writes = [];
 const friends = [{ id: 'f1', name: 'Samuel Lee', phone: '(917) 555-0142', email: 'Sam@x.test' }, { id: 'f2', name: 'Jo Park', phone: '212 555 0100' }];
 const db = {
-  doc: () => ({ get: async () => ({ exists: !!user, data: () => user }), set: async (d, o) => { writes.push([d, o]); } }),
+  doc: (path) => ({ path, get: async () => ({ exists: !!user, data: () => user }) }),
+  batch: () => { const held = []; return { set: (ref, d, o) => { held.push([ref.path, d, o]); }, commit: async () => { writes.push(...held); } }; },
   collection: () => ({ select: () => ({ get: async () => ({ docs: friends.map((f) => ({ id: f.id, data: () => f })) }) }) }),
 };
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db }));
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db, FieldValue: { increment: (n) => `+${n}` } }));
 const { default: handler } = await import('./text-received.js');
 const { whoTexted } = await import('../lib/heardFrom.js');
 
@@ -35,11 +36,14 @@ describe('/api/text-received', () => {
   it('logs the day, in your time zone, and never as reaching out', async () => {
     const r = await call({ from: 'Mom', message: 'secret plans' });
     expect(r.body).toEqual({ ok: true, logged: 'Mom' });
-    expect(writes).toEqual([[{ textLog: { lastAt: Date.now(), lastMatched: true }, heardFrom: { 3: '2026-12-30' } }, { merge: true }]]);
+    expect(writes).toEqual([
+      ['users/u1', { textLog: { lastAt: Date.now(), lastMatched: true }, heardFrom: { 3: '2026-12-30' } }, { merge: true }],
+      ['users/u1/textCounts/2026', { 3: { '2026-12-30': '+1' } }, { merge: true }],
+    ]);
   });
   it('stores nothing about someone who isn’t on the list', async () => {
     await call({ from: 'A Stranger' });
-    expect(writes).toEqual([[{ textLog: { lastAt: Date.now(), lastMatched: false } }, { merge: true }]]);
+    expect(writes).toEqual([['users/u1', { textLog: { lastAt: Date.now(), lastMatched: false } }, { merge: true }]]);
   });
   it('refuses a wrong, missing or never-made token, and writes nothing', async () => {
     expect((await call({ from: 'Mom' }, { token: 'nope' })).code).toBe(401);

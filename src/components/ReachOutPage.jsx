@@ -9,6 +9,7 @@ import { isNativeApp } from '../native';
 import styles from './ReachOutPage.module.css';
 import { DateField } from './DateField';
 import { TextLogSetup } from './TextLogSetup';
+import { TextTrends } from './TextTrends';
 import { annualDateInfo, formatAnnualDate } from '../lib/looseDate';
 import { kidsWithBirthdayToday, kidBirthdayLine } from '../lib/friendKids';
 import { parentHolidayOn, parentsFor } from '../lib/parentHolidays';
@@ -1341,6 +1342,8 @@ export function ReachOutPage() {
           {friendsList.map(f => <option key={f.id} value={f.name} />)}
         </datalist>
       </div>
+
+      {contacts.length > 0 && textLog?.lastAt && <TextTrends user={user} contacts={contacts} todayKey={todayK} stamp={textLog.lastAt} />}
 
       {contacts.length > 0 && <TextLogSetup user={user} textLog={textLog} />}
 

@@ -10,9 +10,10 @@
 //
 // Kept on the user document as heardFrom.{contactId} = 'YYYY-MM-DD', apart from
 // the reachOuts array, which the page writes whole and could write over.
-// Hearing from someone doesn't count as reaching out to them.
+// Hearing from someone doesn't count as reaching out to them. How many texts, by
+// day, goes in users/{uid}/textCounts/{year}; api/text-trends.js reads it.
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { whoTexted, dayIn } from '../lib/heardFrom.js';
 
 if (!getApps().length) {
@@ -38,10 +39,14 @@ export default async function handler(req, res) {
 
     const friends = await getFirestore().collection(`users/${uid}/friends`).select('name', 'phone', 'email').get();
     const who = whoTexted(from.slice(0, 200), user.reachOuts, friends.docs.map((d) => ({ ...d.data(), id: d.id })));
-    await ref.set({
+    const day = dayIn(tz);
+    const batch = getFirestore().batch();
+    batch.set(ref, {
       textLog: { lastAt: Date.now(), lastMatched: !!who },
-      ...(who ? { heardFrom: { [who.id]: dayIn(tz) } } : {}),
+      ...(who ? { heardFrom: { [who.id]: day } } : {}),
     }, { merge: true });
+    if (who) batch.set(getFirestore().doc(`users/${uid}/textCounts/${day.slice(0, 4)}`), { [who.id]: { [day]: FieldValue.increment(1) } }, { merge: true });
+    await batch.commit();
     return res.status(200).json({ ok: true, logged: who ? who.name : null });
   } catch (err) {
     console.error('text-received', err);
