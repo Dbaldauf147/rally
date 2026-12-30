@@ -1,0 +1,26 @@
+.card { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.title { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.toggle { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.toggle button { min-height: 36px; padding: 0 0.9rem; border: none; background: var(--color-surface); font: inherit; font-size: 0.85rem; color: var(--color-text-secondary); cursor: pointer; }
+.toggle button[aria-pressed='true'] { background: var(--color-accent-light); color: var(--color-accent); font-weight: 700; }
+.note { margin: 0.7rem 0; font-size: 0.9rem; color: var(--color-text-secondary); }
+.link { padding: 0.3rem 0; border: none; background: none; font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--color-accent); cursor: pointer; }
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 14rem; grid-template-areas: 'name bars count'; align-items: end; gap: 0.2rem 1rem; padding: 0.55rem 0; border-top: 1px solid var(--color-border-light); }
+.name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.count { grid-area: count; text-align: right; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.count small { display: block; font-size: 0.75rem; color: var(--color-text-secondary); }
+/* The whole column is the button, so a short bar is as easy to hit as a tall one. */
+.bars { grid-area: bars; display: grid; grid-template-columns: repeat(12, 1fr); height: 40px; border-bottom: 1px solid var(--color-border); }
+.bars button { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0 1px; border: none; background: none; cursor: pointer; }
+.bars button:hover, .bars button[aria-pressed='true'] { background: var(--color-surface-alt); }
+.bars button span { display: block; width: 100%; max-width: 24px; margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--color-accent); }
+.bars .dim span { opacity: 0.3; }
+.axis { display: flex; justify-content: space-between; margin: 0.35rem 15rem 0.5rem 12rem; font-size: 0.75rem; color: var(--color-text-secondary); }
+.foot { margin: 0.6rem 0 0; font-size: 0.8rem; line-height: 1.5; color: var(--color-text-secondary); }
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name count' 'bars bars'; padding: 0.75rem 0; }
+  .bars { height: 44px; }
+  .axis { margin-left: 0; margin-right: 0; }
+}
