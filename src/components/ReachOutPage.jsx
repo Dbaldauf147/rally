@@ -17,7 +17,15 @@ import { holidayReachOutsOn, holidayTagsOf } from '../lib/holidayReachOut';
 import { loadHolidays } from '../lib/holidayStore';
 import { dueFollowUps, clearFollowUp, setFollowUp, followUpWhen } from '../lib/friendProfile';
 import { friendFor, reachLinks, withReachOut, undoReachOut, howText } from '../lib/reachOutLog';
+import { textLogProblems } from '../../lib/heardFrom.js';
 import { NOTE_FOLLOWUPS, NOTE_FOLLOWUP_KEYS, dueNoteFollowUps } from '../lib/reachOutFollowUps';
+
+// Why a person's texts might not be logged (textLogProblems), in words.
+const textProblemText = (p) => ({
+  shared: `Also matches ${p.with?.join(' and ')}, so texts are logged to neither`,
+  unmapped: 'Not mapped to a contact',
+  nonumber: `No phone number for ${p.friend?.name} in Contacts`,
+}[p.kind]);
 
 const normalizeName = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -267,7 +275,7 @@ const HOLD_MS = 650;
 // On mobile the name is the whole row: a quick tap opens the "Reached out?"
 // yes/no popup, and a press-and-hold (a bar runs across the name) opens the
 // full details popup.
-function PersonCell({ name, isMobile, onTap, onHold }) {
+function PersonCell({ name, warning, isMobile, onTap, onHold }) {
   const [holding, setHolding] = useState(false);
   const timerRef = useRef(null);
   const heldRef = useRef(false);
@@ -294,7 +302,9 @@ function PersonCell({ name, isMobile, onTap, onHold }) {
   }
   useEffect(() => clearTimer, []);
 
-  if (!isMobile) return <td className={styles.person}>{name}</td>;
+  const warn = warning && <span role="img" aria-label={warning} title={warning}> ⚠️</span>;
+
+  if (!isMobile) return <td className={styles.person}>{name}{warn}</td>;
 
   return (
     <td
@@ -316,7 +326,7 @@ function PersonCell({ name, isMobile, onTap, onHold }) {
         aria-hidden="true"
         style={holding ? { width: '100%', transition: `width ${HOLD_MS}ms linear` } : { width: 0, transition: 'none' }}
       />
-      <span className={styles.personName}>{name}</span>
+      <span className={styles.personName}>{name}{warn}</span>
     </td>
   );
 }
@@ -345,6 +355,7 @@ export function ReachOutPage() {
   const isMobile = useIsMobile();
   const [contacts, setContacts] = useState(null); // null = loading
   const [friendsList, setFriendsList] = useState([]);
+  const [friendsLoaded, setFriendsLoaded] = useState(false);
   const [pushStatus, setPushStatus] = useState(null); // push registration outcome (native only)
   const [textLog, setTextLog] = useState(null); // { token, lastAt, lastMatched } once received texts are set up
   const [heardFrom, setHeardFrom] = useState({}); // contact id -> the day they last texted
@@ -403,6 +414,7 @@ export function ReachOutPage() {
   useEffect(() => {
     if (!user) return;
     const unsub = onSnapshot(collection(db, 'users', user.uid, 'friends'), (snap) => {
+      setFriendsLoaded(true);
       setFriendsList(snap.docs
         .map(d => ({
           id: d.id, name: d.data().name || '', phone: d.data().phone || '', anniversary: d.data().anniversary || '',
@@ -818,6 +830,12 @@ export function ReachOutPage() {
     }
     return map;
   }, [contacts, friendsList]);
+  // Whose texts the iPhone log could miss. Only once it's set up, and only once
+  // Contacts are in, or everyone would look unmapped for a moment.
+  const textProblems = useMemo(
+    () => (textLog?.token && friendsLoaded ? textLogProblems(contacts, friendsList, heardFrom) : new Map()),
+    [textLog?.token, friendsLoaded, contacts, friendsList, heardFrom],
+  );
   const predictedCount = Object.keys(predictions).length;
 
   // Daily goal: reach out to at least one family member and one friend today.
@@ -1260,8 +1278,28 @@ export function ReachOutPage() {
         </div>
       )}
 
+      {textProblems.size > 0 && (
+        <details className={styles.textWarn}>
+          <summary>⚠️ Texts from {textProblems.size} {textProblems.size === 1 ? 'person' : 'people'} may not be logged</summary>
+          <p>Without a mapped contact and phone number, a text is logged only if the name on your iPhone exactly matches the name here or in Contacts. Click a name to fix the mapping.</p>
+          <ul>
+            {contacts.filter(c => textProblems.has(c.id)).map(c => {
+              const p = textProblems.get(c.id);
+              return (
+                <li key={c.id}>
+                  <button type="button" className={styles.heardName} onClick={() => startEdit(c)}>{c.name}</button>
+                  {' — '}{textProblemText(p)}
+                  {p.friend && <>{' '}<Link to={`/friends?open=${p.friend.id}`} className={styles.friendLink} title="Open in Contacts" aria-label={`Open ${p.friend.name} in Contacts`}>↗</Link></>}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
+
       {contacts.length > 0 && (
         <div className={styles.legend}>
+          {textProblems.size > 0 && <span className={styles.legendItem}>⚠️ Texts may not be logged</span>}
           <span className={styles.legendItem}><span className={`${styles.sw} ${styles.swBday}`} />Birthday today</span>
           <span className={styles.legendItem}><span className={`${styles.sw} ${styles.swDone}`} />Reached out this cycle</span>
           <span className={styles.legendItem}><span className={`${styles.sw} ${styles.swRetired}`} />Retired</span>
@@ -1299,6 +1337,8 @@ export function ReachOutPage() {
           </thead>
           <tbody>
             {visible.map(c => {
+              const problem = textProblems.get(c.id);
+              const textWarning = problem ? `Texts may not be logged: ${textProblemText(problem)}` : '';
               const overdueClass = c._overdue == null ? ''
                 : c._overdue > 0 ? styles.over
                 : c._overdue === 0 ? styles.overToday
@@ -1310,14 +1350,14 @@ export function ReachOutPage() {
                 : (c._retired ? styles.trRetired : (c.done ? styles.trDone : ''));
               return (
                 <tr key={c.id} className={rowClass} onClick={isMobile ? undefined : () => startEdit(c)} title={isMobile ? undefined : 'Click to edit'}>
-                  {isMobile && <PersonCell name={c._bdayToday ? `🎂 ${c.name}` : c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} isMobile onTap={() => setConfirmReach(c)} onHold={() => openDetails(c)} />}
+                  {isMobile && <PersonCell name={c._bdayToday ? `🎂 ${c.name}` : c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile onTap={() => setConfirmReach(c)} onHold={() => openDetails(c)} />}
                   {showLast && <td>{fmtMDY(c._last)}</td>}
                   {showCheck && (
                     <td className={styles.colCheck} onClick={e => e.stopPropagation()}>
                       <input type="checkbox" checked={!!c.done} onChange={() => toggleDone(c.id)} aria-label="Reached out today" title="Reached out today" />
                     </td>
                   )}
-                  {!isMobile && <PersonCell name={c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} isMobile={false} />}
+                  {!isMobile && <PersonCell name={c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile={false} />}
                   {!isMobile && colVis.note !== false && <td className={styles.tdNote}>{c.note}</td>}
                   {!isMobile && colVis.category !== false && <td>{c.category}</td>}
                   {!isMobile && colVis.overdue !== false && <td className={`${styles.colNum} ${overdueClass}`}>{c._overdue == null ? '' : c._overdue}</td>}

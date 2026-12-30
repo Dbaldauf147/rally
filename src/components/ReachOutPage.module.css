@@ -370,3 +370,9 @@
 .textLog li { margin-bottom: 0.55rem; }
 .textLogUrl { padding: 0.6rem 0.7rem; border-radius: 8px; background: var(--color-surface-alt); font-family: ui-monospace, monospace; font-size: 0.78rem; overflow-wrap: anywhere; user-select: all; }
 .textLogActions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.7rem 0; }
+
+/* People whose texts that log could miss. */
+.textWarn { margin-bottom: 0.75rem; padding: 0.6rem 0.9rem; background: #FEF3C7; border: 1px solid #FCD34D; border-radius: var(--radius-md); color: #92400E; font-size: 0.88rem; line-height: 1.5; }
+.textWarn summary { font-weight: 600; cursor: pointer; }
+.textWarn p { margin: 0.5rem 0; }
+.textWarn ul { margin: 0; padding-left: 1.1rem; max-height: 16rem; overflow-y: auto; }

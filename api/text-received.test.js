@@ -11,7 +11,7 @@ const db = {
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn(), getApps: () => [{}] }));
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => db, FieldValue: { increment: (n) => `+${n}` } }));
 const { default: handler } = await import('./text-received.js');
-const { whoTexted } = await import('../lib/heardFrom.js');
+const { whoTexted, textLogProblems } = await import('../lib/heardFrom.js');
 
 const reachOuts = [{ id: '1', name: 'Sam', friendId: 'f1' }, { id: '2', name: 'Jo Park' }, { id: '3', name: 'Mom' }];
 const call = async (body, query = {}, method = 'POST') => {
@@ -30,6 +30,22 @@ describe('whoTexted', () => {
   it('matches nobody rather than guess', () => {
     expect([who(''), who('Samu'), who('72345'), who('+1 646 555 0199'), who('Mom', [...reachOuts, { id: '4', name: 'mom' }])]).toEqual([null, null, null, null, null]);
   });
+});
+
+describe('textLogProblems', () => {
+  const kinds = (list, heard, fr = friends) => Object.fromEntries([...textLogProblems(list, fr, heard)].map(([id, p]) => [id, p.kind]));
+  it('flags people with no contact or no number, until a text gets through', () => {
+    const fr = [...friends, { id: 'f3', name: 'Al', phone: '555-0100' }];
+    const list = [...reachOuts, { id: '4', name: 'Al' }, { id: '5', name: 'Gone', friendId: 'deleted' }];
+    expect(kinds(list, {}, fr)).toEqual({ 3: 'unmapped', 4: 'nonumber', 5: 'unmapped' });
+    expect(kinds(list, { 3: '2026-12-30', 4: '2026-12-01' }, fr)).toEqual({ 5: 'unmapped' });
+  });
+  it('flags both people a name or number fits, which whoTexted gives to neither', () => {
+    const list = [...reachOuts, { id: '4', name: 'mom' }, { id: '5', name: 'Sammy', friendId: 'f1' }];
+    expect(kinds(list, { 3: '2026-12-30' })).toEqual({ 1: 'shared', 3: 'shared', 4: 'shared', 5: 'shared' });
+    expect([whoTexted('Mom', list, friends), whoTexted('9175550142', list, friends)]).toEqual([null, null]);
+  });
+  it('copes with nothing', () => { expect(textLogProblems(null, null, null).size).toBe(0); });
 });
 
 describe('/api/text-received', () => {
