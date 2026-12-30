@@ -87,6 +87,9 @@
 .friendSuggest:hover { background: var(--color-accent); color: #fff; }
 .friendLink { color: var(--color-accent); text-decoration: none; font-weight: 700; font-size: 0.95rem; }
 .friendLink:hover { text-decoration: underline; }
+.mappedRow { display: flex; align-items: center; gap: 0.5rem; }
+.mappedRow > .input { flex: 1; min-width: 0; }
+.mappedHint { font-weight: 400; color: var(--color-text-muted); }
 
 /* Spreadsheet-style table */
 .tableWrap { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
