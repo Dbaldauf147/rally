@@ -2655,12 +2655,22 @@ export function FriendsPage({ embed = null } = {}) {
         )}
     </>
   );
+  // The suggestion on the merge screen, if that's what is being merged rather
+  // than contacts picked by hand.
+  const mergingGroup = merging && dupWarnings.find(g => dupGroupKey(g) === dupGroupKey({ friends: merging }));
+  function ignoreMerging() {
+    markNotDuplicates(mergingGroup, true);
+    cancelMerge();
+    setResult({ type: 'success', message: 'Ignored. To bring it back, open Find Duplicates.' });
+    setTimeout(() => setResult(null), 4000);
+  }
   const mergeModal = merging && (
     <MergeModal
       contacts={merging}
       friendsById={new Map(friends.map(f => [f.id, f]))}
       onCancel={cancelMerge}
       onConfirm={mergeContacts}
+      onIgnore={mergingGroup ? ignoreMerging : undefined}
     />
   );
 
