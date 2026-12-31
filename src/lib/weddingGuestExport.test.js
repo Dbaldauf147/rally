@@ -192,3 +192,13 @@ describe('Group 2 in the export', () => {
     expect(guestRow({ firstName: 'A', lastName: 'B', group: 'A - Must invite', group2: ' Bachelor party ' }).group2).toBe('Bachelor party');
   });
 });
+
+describe('Notes in the export', () => {
+  it('writes notes last, wrapped, line breaks kept', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildGuestWorkbook(ExcelJS, [{ id: '1', firstName: 'A', lastName: 'B', notes: ' Vegan\nPlus a stroller ' }]));
+    const cell = wb.worksheets[0].getRow(5).getCell(EXPORT_COLUMNS.length);
+    expect(cell.value).toBe('Vegan\nPlus a stroller');
+    expect(cell.alignment.wrapText).toBe(true);
+  });
+});

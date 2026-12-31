@@ -38,8 +38,8 @@ describe('parsePastedCells', () => {
 
 describe('autoDetectMappings', () => {
   it('maps common headers, the specific ones before the loose ones', () => {
-    expect(autoDetectMappings(['Guest Name', 'E-mail', 'Cell', 'Mailing Address', 'Zip Code', 'RSVP', 'Side', 'Sub-category', 'Guest of', 'Wedding group', 'Notes']))
-      .toEqual(['fullName', 'email', 'phone', 'address', 'zip', 'status', 'side', 'subcategory', 'guestOf', 'party', '']);
+    expect(autoDetectMappings(['Guest Name', 'E-mail', 'Cell', 'Mailing Address', 'Zip Code', 'RSVP', 'Side', 'Sub-category', 'Guest of', 'Wedding group', 'Notes', 'Shoe size']))
+      .toEqual(['fullName', 'email', 'phone', 'address', 'zip', 'status', 'side', 'subcategory', 'guestOf', 'party', 'notes', '']);
   });
 
   it('only uses a field once', () => {

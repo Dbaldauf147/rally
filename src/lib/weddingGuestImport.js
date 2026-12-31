@@ -41,6 +41,7 @@ export const IMPORT_FIELDS = [
   { key: 'destination', label: 'Destination' },
   { key: 'side', label: 'Side' },
   { key: 'party', label: 'Wedding group' },
+  { key: 'notes', label: 'Notes' },
 ];
 
 export const FIELD_LABELS = Object.fromEntries(IMPORT_FIELDS.filter((f) => f.key).map((f) => [f.key, f.label]));
@@ -68,6 +69,7 @@ const FIELD_PATTERNS = [
   { key: 'status', patterns: [/^status$/i, /^rsvp/i, /^attending/i] },
   { key: 'group', patterns: [/^group/i, /^tier$/i, /^tag/i] },
   { key: 'category', patterns: [/^category/i, /^type$/i] },
+  { key: 'notes', patterns: [/^(guest\s*)?(notes?|comments?)$/i] },
   { key: 'side', patterns: [/side/i] },
 ];
 

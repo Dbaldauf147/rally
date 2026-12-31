@@ -19,6 +19,7 @@ import { countByField, deletionWarning } from '../lib/weddingSharedLabels';
 import { WeddingInviteDecision } from './WeddingInviteDecision';
 import { FriendsPage } from './FriendsPage';
 import { WeddingPartyCell } from './WeddingPartyCell';
+import { WeddingNotesCell } from './WeddingNotesCell';
 import { makeGuestComparator, sameSortValue, statusOrder } from '../lib/weddingSort';
 import { expectedAttendance, normalizeDeclineRate, ownGroupRate } from '../lib/weddingAttendance';
 import { partyKey, partnerMap, partyUnits, moveUnit, orderFromUnits, partyPositions, guestName, keepCouplesTogether, rowOutlines, groupPartiesTogether, partnersFollowGroup } from '../lib/weddingParty';
@@ -208,9 +209,11 @@ const ALL_COLUMNS = [
   { key: 'city', label: 'City', defaultWidth: 140, sortBy: (c) => (c.city || '').toLowerCase() },
   { key: 'state', label: 'State', defaultWidth: 80, sortBy: (c) => (c.state || '').toLowerCase() },
   { key: 'zip', label: 'Zip', defaultWidth: 90, sortBy: (c) => c.zip || '' },
+  // Free text, as many lines as you like.
+  { key: 'notes', label: 'Notes', defaultWidth: 260, sortBy: (c) => (c.notes || '').toLowerCase() },
 ];
 
-const DEFAULT_VISIBLE = ['name', 'status', 'group', 'group2', 'category', 'subcategory', 'guestOf', 'destination', 'side', 'party', 'friend', 'email', 'phone', 'city', 'state'];
+const DEFAULT_VISIBLE = ['name', 'status', 'group', 'group2', 'category', 'subcategory', 'guestOf', 'destination', 'side', 'party', 'friend', 'email', 'phone', 'city', 'state', 'notes'];
 
 const EDITABLE_FIELDS = [
   { key: 'firstName', label: 'First Name' },
@@ -251,6 +254,7 @@ const CONTACT_FORM_FIELDS = [
   { key: 'category', label: 'Category' },
   { key: 'subcategory', label: 'Subcategory' },
   { key: 'party', label: 'Wedding group', wide: true },
+  { key: 'notes', label: 'Notes', wide: true, multiline: true },
 ];
 
 // What the Friends pop-up doesn't already hold: the mailing address split the
@@ -1384,6 +1388,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
         case 'address': return containsCi(c.address, val);
         case 'city': return containsCi(c.city, val);
         case 'zip': return containsCi(c.zip, val);
+        case 'notes': return containsCi(c.notes, val);
         default: return true;
       }
     };
@@ -1398,7 +1403,7 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     }
     if (q) {
       rows = rows.filter((c) => {
-        const hay = `${c.firstName || ''} ${c.lastName || ''} ${c.email || ''} ${c.phone || ''} ${c.address || ''} ${c.city || ''} ${c.state || ''} ${c.zip || ''} ${c.group || ''} ${c.group2 || ''} ${c.category || ''} ${c.subcategory || ''} ${c.guestOf || ''} ${c.side || ''} ${c.party || ''}`.toLowerCase();
+        const hay = `${c.firstName || ''} ${c.lastName || ''} ${c.email || ''} ${c.phone || ''} ${c.address || ''} ${c.city || ''} ${c.state || ''} ${c.zip || ''} ${c.group || ''} ${c.group2 || ''} ${c.category || ''} ${c.subcategory || ''} ${c.guestOf || ''} ${c.side || ''} ${c.party || ''} ${c.notes || ''}`.toLowerCase();
         return hay.includes(q);
       });
     }
@@ -1875,6 +1880,11 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
     await persistContacts(next);
   };
 
+  const handleRowNotesChange = async (id, val) => {
+    const next = contacts.map((c) => (c.id === id ? { ...c, notes: val } : c));
+    await persistContacts(next);
+  };
+
   const handleRowStatusChange = async (id, val) => {
     const next = contacts.map((c) => (c.id === id ? { ...c, status: val } : c));
     await persistContacts(next);
@@ -2163,6 +2173,14 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
           <option value="">— None —</option>
           {STATUS_OPTIONS.map((g) => <option key={g} value={g}>{g}</option>)}
         </select>
+      ) : f.multiline ? (
+        <textarea
+          className={styles.contactInput}
+          style={{ resize: 'vertical' }}
+          rows={3}
+          value={editing.draft[f.key]}
+          onChange={(e) => setDraftField(f.key, e.target.value)}
+        />
       ) : (
         <input
           className={styles.contactInput}
@@ -3494,6 +3512,12 @@ function GuestList({ subnav, listKey = MAIN_LIST_KEY } = {}) {
                           parties={parties}
                           onCommit={(v) => handleRowPartyChange(c.id, v).catch((err) => console.error('Saving wedding group failed:', err))}
                           label={`Wedding group for ${`${c.firstName || ''} ${c.lastName || ''}`.trim()}`}
+                        />
+                      ) : col.key === 'notes' ? (
+                        <WeddingNotesCell
+                          value={c.notes || ''}
+                          onCommit={(v) => handleRowNotesChange(c.id, v)}
+                          label={`Notes for ${`${c.firstName || ''} ${c.lastName || ''}`.trim()}`}
                         />
                       ) : col.key === 'guestOf' ? (
                         <select

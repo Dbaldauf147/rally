@@ -41,6 +41,7 @@ export const GUEST_MERGE_FIELDS = [
   { key: 'destination', label: 'Destination', fields: ['destination'] },
   { key: 'side', label: 'Side of the family', fields: ['side'] },
   { key: 'party', label: 'Wedding group', fields: ['party', 'partyOrder'], show: (g) => clean(g.party) },
+  { key: 'notes', label: 'Notes', fields: ['notes'] },
 ];
 const UNIT_KEYS = new Set(GUEST_MERGE_FIELDS.flatMap((u) => u.fields));
 
