@@ -103,3 +103,13 @@ describe('applyGuestMerge', () => {
     ]);
   });
 });
+
+describe('Notes in a merge', () => {
+  it('asks when both guests have notes, and fills a blank from the other', () => {
+    const a = { id: 'a', firstName: 'Al', notes: 'Vegan' };
+    const b = { id: 'b', firstName: 'Al', notes: 'Stroller' };
+    expect(guestMergeConflicts([a, b]).map((c) => c.key)).toContain('notes');
+    expect(mergeGuests(a, [b], { notes: 'b' }).notes).toBe('Stroller');
+    expect(mergeGuests({ ...a, notes: '' }, [b]).notes).toBe('Stroller');
+  });
+});

@@ -49,6 +49,7 @@ export const EXPORT_COLUMNS = [
   { key: 'city', header: 'City', width: 16 },
   { key: 'state', header: 'State', width: 8 },
   { key: 'zip', header: 'Zip', width: 9 },
+  { key: 'notes', header: 'Notes', width: 40 },
 ];
 
 /* The columns to write, in EXPORT_COLUMNS' order, from a list of keys. No
@@ -97,6 +98,7 @@ export function guestRow(c) {
     city: clean(c.city),
     state: clean(c.state),
     zip: clean(c.zip),
+    notes: clean(c.notes),
   };
 }
 
@@ -253,6 +255,7 @@ function buildGuestSheet(wb, guests, { title, exportedOn, sheetName = 'Guest Lis
         cell.value = { text: cell.value, hyperlink: `mailto:${cell.value}` };
         cell.font = { color: { argb: 'FF2F5D8A' }, size: 10, underline: true };
       }
+      if (key === 'notes') cell.alignment = { vertical: 'middle', indent: 1, wrapText: true };
       if (key === 'zip' || key === 'phone') cell.numFmt = '@';
     });
   });
