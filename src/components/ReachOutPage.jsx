@@ -16,7 +16,7 @@ import { parentHolidayOn, parentsFor } from '../lib/parentHolidays';
 import { holidayReachOutsOn, holidayTagsOf } from '../lib/holidayReachOut';
 import { loadHolidays } from '../lib/holidayStore';
 import { dueFollowUps, clearFollowUp, setFollowUp, followUpWhen } from '../lib/friendProfile';
-import { friendFor, reachLinks, withReachOut, undoReachOut, howText } from '../lib/reachOutLog';
+import { withReachOut, howText } from '../lib/reachOutLog';
 import { predictMatches } from '../lib/reachOutMatch';
 import { textLogProblems } from '../../lib/heardFrom.js';
 import { NOTE_FOLLOWUPS, NOTE_FOLLOWUP_KEYS, dueNoteFollowUps } from '../lib/reachOutFollowUps';
@@ -357,7 +357,6 @@ export function ReachOutPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(BLANK_FORM);
   const [confirmReach, setConfirmReach] = useState(null); // contact pending the tap "Reached out?" popup
-  const [justReached, setJustReached] = useState(null); // { how, before } once that popup has opened a call or text
   const [detailsContact, setDetailsContact] = useState(null); // contact whose details popup (long-press) is open
   const [detailsDraft, setDetailsDraft] = useState(null); // in-progress edits inside that popup
   const [detailsCadence, setDetailsCadence] = useState(''); // the popup's "Every N days" box, as typed
@@ -514,29 +513,10 @@ export function ReachOutPage() {
     await persist(next);
   }
 
-  // The "Reached out?" popup: mark done, stamp today and log how ('Text', 'Call'
-  // or '' for a plain yes). Unlike the checkbox toggle, it never un-marks.
-  async function markReachedOut(id, how = '') {
-    await persist((contactsRef.current || []).map(c => c.id === id ? withReachOut(c, todayKey(), how) : c));
-  }
-
-  // Open the dialer or Messages, log it, and leave the popup up with an undo:
-  // there's no way to know whether the call or text went through.
-  function startReachOut(id, how, href) {
-    const before = (contactsRef.current || []).find(c => c.id === id);
-    if (!before) return;
-    markReachedOut(id, how);
-    setJustReached({ how, before });
-    window.location.assign(href);
-  }
-  function closeConfirm() {
-    setConfirmReach(null);
-    setJustReached(null);
-  }
-  async function undoReached() {
-    const { before } = justReached;
-    closeConfirm();
-    await persist((contactsRef.current || []).map(c => c.id === before.id ? undoReachOut(c, before) : c));
+  // Yes on the "Reached out?" popup: mark done, stamp today and log it. Unlike
+  // the checkbox toggle, it never un-marks.
+  async function markReachedOut(id) {
+    await persist((contactsRef.current || []).map(c => c.id === id ? withReachOut(c, todayKey()) : c));
   }
 
   // The long-press details popup edits the DOB/notes fields in place. Edits live
@@ -1426,53 +1406,17 @@ export function ReachOutPage() {
 
       {contacts.length > 0 && <TextLogSetup user={user} textLog={textLog} />}
 
-      {confirmReach && (() => {
-        const c = confirmReach;
-        const friend = friendFor(c, friendsList);
-        // A computer has no dialer to open, so it keeps the plain question.
-        const onPhone = isMobile || isNativeApp();
-        const links = onPhone ? reachLinks(friend?.phone) : null;
-        const ways = c.method === 'Call' ? ['Call', 'Text'] : ['Text', 'Call'];
-        return (
-          <div className={styles.overlay} onClick={closeConfirm}>
-            <div className={styles.modal} role="dialog" aria-modal="true" aria-label={`Reach out to ${c.name}`} onClick={e => e.stopPropagation()}>
-              {justReached ? (
-                <>
-                  <p className={styles.modalText}>✅ Logged: {howText(justReached.how).toLowerCase()} <b>{c.name}</b> today.</p>
-                  <div className={`${styles.modalActions} ${styles.confirmActions}`}>
-                    <button className={styles.btn} onClick={undoReached}>Didn’t happen, undo</button>
-                    <button className={styles.btnPrimary} onClick={closeConfirm}>Done</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className={styles.modalText}>{links ? <>Reach out to <b>{c.name}</b></> : <>Reached out to <b>{c.name}</b> today?</>}</p>
-                  {links && (
-                    <div className={`${styles.modalActions} ${styles.confirmActions} ${styles.reachWays}`}>
-                      {ways.map((how, i) => (
-                        <button key={how} className={i === 0 ? styles.btnPrimary : styles.btn} onClick={() => startReachOut(c.id, how, links[how])}>
-                          <span aria-hidden="true">{how === 'Call' ? '📞' : '💬'}</span> {how}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className={`${styles.modalActions} ${styles.confirmActions}`}>
-                    <button className={styles.btn} onClick={closeConfirm}>{links ? 'Not now' : 'No'}</button>
-                    <button className={links ? styles.btn : styles.btnPrimary} onClick={() => { markReachedOut(c.id); closeConfirm(); }}>{links ? 'Already did' : 'Yes'}</button>
-                  </div>
-                  {onPhone && !links && (
-                    <p className={styles.reachHint}>
-                      To call or text from here, {friend
-                        ? <Link to={`/friends?open=${friend.id}`}>add {friend.name}’s number in Contacts</Link>
-                        : <>add them to <Link to="/friends">Contacts</Link> as “{c.name}”, with a number</>}.
-                    </p>
-                  )}
-                </>
-              )}
+      {confirmReach && (
+        <div className={styles.overlay} onClick={() => setConfirmReach(null)}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={`Reached out to ${confirmReach.name} today?`} onClick={e => e.stopPropagation()}>
+            <p className={styles.modalText}>Reached out to <b>{confirmReach.name}</b> today?</p>
+            <div className={`${styles.modalActions} ${styles.confirmActions}`}>
+              <button className={styles.btn} onClick={() => setConfirmReach(null)}>No</button>
+              <button className={styles.btnPrimary} onClick={() => { markReachedOut(confirmReach.id); setConfirmReach(null); }}>Yes</button>
             </div>
           </div>
-        );
-      })()}
+        </div>
+      )}
 
       {detailsContact && detailsDraft && (() => {
         const c = detailsContact;
