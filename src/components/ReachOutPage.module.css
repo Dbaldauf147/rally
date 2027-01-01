@@ -121,6 +121,8 @@
 .colCheck { text-align: left; width: 34px; }
 .colCheck input { cursor: pointer; }
 .colNum { text-align: left; font-variant-numeric: tabular-nums; }
+/* Days since they texted: hugs the right edge, as narrow as its header. */
+.table .colHeard { width: 1%; text-align: right; font-variant-numeric: tabular-nums; }
 /* Clickable sortable headers. */
 .thSort { cursor: pointer; user-select: none; white-space: nowrap; }
 .thSort:hover { filter: brightness(0.96); }
@@ -137,6 +139,7 @@
   user-select: none;
   -webkit-touch-callout: none;
   touch-action: manipulation;
+  white-space: normal; /* a long name wraps rather than pushing the last column off */
 }
 .holdBar {
   position: absolute;

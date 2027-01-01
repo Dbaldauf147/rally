@@ -170,6 +170,7 @@ function sortValue(c, key) {
     case 'birthday': return c._bday ? c._bday.getMonth() * 100 + c._bday.getDate() : null;
     case 'anniversary': return c._anniv ? c._anniv.month * 100 + c._anniv.day : null;
     case 'status': return c._status || 'active';
+    case 'heard': return c._heardDays;
     // Sort by the first extra DOB's month/day, matching how Birthday sorts.
     case 'dobs': {
       for (const f of DETAIL_DOBS) {
@@ -224,6 +225,8 @@ const COLUMNS = [
   { key: 'otherNote', label: 'Other', off: true },
   { key: 'status', label: 'Status' },
   { key: 'friend', label: 'Friend' },
+  // The one column, besides Person, the phone layout shows too.
+  { key: 'heard', label: 'Days since they texted' },
 ];
 function loadColVis() {
   const base = Object.fromEntries(COLUMNS.map(c => [c.key, !c.off]));
@@ -254,8 +257,9 @@ const HOLD_MS = 650;
 // The Person cell. On desktop it's a plain name (a row click opens the editor).
 // On mobile the name is the whole row: a quick tap opens the "Reached out?"
 // yes/no popup, and a press-and-hold (a bar runs across the name) opens the
-// full details popup.
-function PersonCell({ name, warning, isMobile, onTap, onHold, onRemove }) {
+// full details popup. `trailing`, on mobile, is a second cell ({ className, text })
+// that takes the same tap and hold, so the whole row still does.
+function PersonCell({ name, warning, isMobile, onTap, onHold, onRemove, trailing }) {
   const [holding, setHolding] = useState(false);
   const timerRef = useRef(null);
   const heldRef = useRef(false);
@@ -297,28 +301,32 @@ function PersonCell({ name, warning, isMobile, onTap, onHold, onRemove }) {
     );
   }
 
+  const press = {
+    onPointerDown: startPress,
+    onPointerUp: endPress,
+    onPointerLeave: endPress,
+    onPointerCancel: endPress,
+    onClick: (e) => {
+      e.stopPropagation();
+      // A tap acts on the click, not on release: the click comes after, and
+      // would land on whatever the popup had just put under the finger.
+      if (!heldRef.current) onTap();
+    },
+    onContextMenu: (e) => e.preventDefault(),
+  };
+
   return (
-    <td
-      className={styles.personHold}
-      onPointerDown={startPress}
-      onPointerUp={endPress}
-      onPointerLeave={endPress}
-      onPointerCancel={endPress}
-      onClick={(e) => {
-        e.stopPropagation();
-        // A tap acts on the click, not on release: the click comes after, and
-        // would land on whatever the popup had just put under the finger.
-        if (!heldRef.current) onTap();
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <span
-        className={styles.holdBar}
-        aria-hidden="true"
-        style={holding ? { width: '100%', transition: `width ${HOLD_MS}ms linear` } : { width: 0, transition: 'none' }}
-      />
-      <span className={styles.personName}>{name}{warn}</span>
-    </td>
+    <>
+      <td className={styles.personHold} {...press}>
+        <span
+          className={styles.holdBar}
+          aria-hidden="true"
+          style={holding ? { width: '100%', transition: `width ${HOLD_MS}ms linear` } : { width: 0, transition: 'none' }}
+        />
+        <span className={styles.personName}>{name}{warn}</span>
+      </td>
+      {trailing && <td className={`${styles.personHold} ${trailing.className}`} {...press}>{trailing.text}</td>}
+    </>
   );
 }
 
@@ -373,7 +381,7 @@ export function ReachOutPage() {
     } else {
       setSortKey(key);
       // Numeric/date columns feel natural starting high→low; text starts A→Z.
-      setSortDir(['overdue', 'days', 'lastReachOut', 'birthday', 'anniversary', 'dobs', 'check'].includes(key) ? 'desc' : 'asc');
+      setSortDir(['overdue', 'days', 'lastReachOut', 'birthday', 'anniversary', 'dobs', 'check', 'heard'].includes(key) ? 'desc' : 'asc');
     }
   }
   const sortArrow = (key) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
@@ -624,14 +632,18 @@ export function ReachOutPage() {
   const decorated = useMemo(
     () => (contacts || []).map(c => {
       const row = decorate(c, today, annivByFriend.get(c.friendId) || '');
+      const heard = parseKey(heardFrom[c.id]);
       // Retired means stop nudging — kids' birthdays and Mother's Day included.
       return {
         ...row,
+        // Days since their last logged text, or null when none has been. Never
+        // below 0: the day is logged in the phone's time zone, maybe ahead of this one.
+        _heardDays: heard ? Math.max(0, daysBetween(heard, today)) : null,
         _kidsToday: row._retired ? [] : (kidsTodayByFriend.get(c.friendId) || []),
         _parentToday: !row._retired && !!c.friendId && parentFriendIds.has(c.friendId),
       };
     }),
-    [contacts, today, annivByFriend, kidsTodayByFriend, parentFriendIds],
+    [contacts, today, annivByFriend, kidsTodayByFriend, parentFriendIds, heardFrom],
   );
   const categories = useMemo(() => {
     const set = new Set(decorated.map(c => c.category).filter(Boolean));
@@ -852,6 +864,7 @@ export function ReachOutPage() {
   // tracked); the name long-press replaces the checkbox.
   const showLast = !isMobile && colVis.lastReachOut !== false;
   const showCheck = !isMobile && colVis.check !== false;
+  const showHeard = colVis.heard !== false;
 
   if (contacts === null) {
     return <div className={styles.page}><div className={styles.header}><h1 className={styles.title}>Reach Out</h1></div><p className={styles.muted}>Loading…</p></div>;
@@ -1320,6 +1333,7 @@ export function ReachOutPage() {
               ))}
               {!isMobile && colVis.status !== false && <th className={styles.thSort} onClick={() => onSort('status')}>Status{sortArrow('status')}</th>}
               {!isMobile && colVis.friend !== false && <th>Friend</th>}
+              {showHeard && <th className={`${styles.colHeard} ${styles.thSort}`} title="Days since they last texted you" onClick={() => onSort('heard')}>Days since text{sortArrow('heard')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -1330,6 +1344,8 @@ export function ReachOutPage() {
                 : c._overdue > 0 ? styles.over
                 : c._overdue === 0 ? styles.overToday
                 : styles.under;
+              const heardText = c._heardDays ?? '—';
+              const heardClass = `${styles.colHeard} ${c._heardDays == null ? styles.under : ''}`;
               const rowClass = c._bdayToday ? styles.trBday
                 : c._annivToday ? styles.trAnniv
                 : c._kidsToday.length ? styles.trKids
@@ -1337,7 +1353,7 @@ export function ReachOutPage() {
                 : (c._retired ? styles.trRetired : (c.done ? styles.trDone : ''));
               return (
                 <tr key={c.id} className={rowClass} onClick={isMobile ? undefined : () => startEdit(c)} title={isMobile ? undefined : 'Click to edit'}>
-                  {isMobile && <PersonCell name={c._bdayToday ? `🎂 ${c.name}` : c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile onTap={() => setConfirmReach(c)} onHold={() => openDetails(c)} />}
+                  {isMobile && <PersonCell name={c._bdayToday ? `🎂 ${c.name}` : c._kidsToday.length ? `🎈 ${c.name}` : c._parentToday ? `${parentHoliday.emoji} ${c.name}` : c.name} warning={textWarning} isMobile onTap={() => setConfirmReach(c)} onHold={() => openDetails(c)} trailing={showHeard ? { className: heardClass, text: heardText } : null} />}
                   {showLast && <td>{fmtMDY(c._last)}</td>}
                   {showCheck && (
                     <td className={styles.colCheck} onClick={e => e.stopPropagation()}>
@@ -1396,6 +1412,7 @@ export function ReachOutPage() {
                       </div>
                     </td>
                   )}
+                  {!isMobile && showHeard && <td className={heardClass}>{heardText}</td>}
                 </tr>
               );
             })}
