@@ -360,6 +360,16 @@
 
 /* Texts received, logged by an iPhone Shortcuts automation. */
 .heard { margin: 0 0 0.9rem; font-size: 0.95rem; line-height: 1.6; color: var(--color-text); }
+.heard summary { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; cursor: pointer; list-style: none; }
+.heard summary::-webkit-details-marker { display: none; }
+.heard summary::after { content: '▾'; flex: none; margin-left: auto; color: var(--color-text-muted); }
+.heard[open] summary::after { content: '▴'; }
+.heardCount { flex: none; font-weight: 600; }
+.heardPreview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); }
+.heard[open] .heardPreview { display: none; }
+.heard p { display: flex; flex-wrap: wrap; column-gap: 0.35rem; margin: 0; }
+.heard p > span { white-space: nowrap; } /* keeps each comma with its name */
+.heard p .heardName { white-space: normal; text-align: left; }
 .heardName { padding: 0.2rem 0; border: none; background: none; font: inherit; font-weight: 600; color: var(--color-accent); cursor: pointer; }
 .textLog { margin-top: 1.5rem; padding: 0.9rem 1rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); font-size: 0.92rem; line-height: 1.55; }
 .textLog summary { font-weight: 700; cursor: pointer; }
