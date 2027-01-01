@@ -1093,9 +1093,16 @@ export function ReachOutPage() {
       )}
 
       {heardToday.length > 0 && (
-        <p className={styles.heard}>💬 Texted you today: {heardToday.map((c, i) => (
-          <span key={c.id}>{i > 0 && ', '}<button type="button" className={styles.heardName} onClick={() => setConfirmReach(c)}>{c.name}</button></span>
-        ))}</p>
+        // One line until it's opened: on a busy day the names alone filled half a phone.
+        <details className={styles.heard}>
+          <summary>
+            <span className={styles.heardCount}>💬 {heardToday.length} texted you today</span>
+            <span className={styles.heardPreview}>{heardToday.map(c => c.name).join(', ')}</span>
+          </summary>
+          <p>{heardToday.map((c, i) => (
+            <span key={c.id}><button type="button" className={styles.heardName} onClick={() => setConfirmReach(c)}>{c.name}</button>{i < heardToday.length - 1 && ','}</span>
+          ))}</p>
+        </details>
       )}
 
       {completedToday && (
